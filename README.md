@@ -24,7 +24,17 @@ Groups: `Core` (the package `PCRE2`), `Tests` (`PCRE2-Tests`), `default` (both).
 
 ## Status
 
-Work in progress: the primitives, options, match contexts and errors are in place; compiled regexes, matches, substitution, splitting and the conveniences follow.
+Work in progress: the primitives, options, match contexts, errors, compiled regexes (`PCRE2 compile:`) and their matches are in place; substitution, splitting, UTF-8 subjects and the String conveniences follow.
+
+```smalltalk
+| re m |
+re := PCRE2 compile: '(?<y>\d{4})-(?<m>\d\d)-(?<d>\d\d)'.
+m := re firstMatchIn: 'due 2026-12-02, paid 2026-12-24'.
+m string.        "'2026-12-02'"
+m at: 'm'.       "'12'"
+m interval.      "(5 to: 14)"
+(re matchesIn: 'due 2026-12-02, paid 2026-12-24') collect: [ :each | each at: 'd' ].   "#('02' '24')"
+```
 
 ## Licence
 

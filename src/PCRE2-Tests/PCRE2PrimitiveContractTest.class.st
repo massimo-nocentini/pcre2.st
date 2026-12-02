@@ -230,9 +230,9 @@ PCRE2PrimitiveContractTest >> testFree [
 	self deny: (PCRE2Primitives primFree: SmallInteger maxVal).
 	self assertFailure: (PCRE2Primitives primFree: 'x') is: #'bad argument'.
 	self assertFailure: (PCRE2Primitives primFree: nil) is: #'bad argument'.
-	"a freed or forged handle is not found, before any other check"
+	"a freed or forged handle (another nonce, bits 57 to 59 set, no tag) is not found, before any other check; a forged index or generation may name a live code of another test"
 	buffer := self buffer: 14.
-	{ handle. handle + 1. handle + (1 bitShift: 20). handle bitXor: (1 bitShift: 40). 0. 1 bitShift: 56 } do: [ :each |
+	{ handle. handle bitXor: (1 bitShift: 40). handle bitOr: (1 bitShift: 57). 0. 1 bitShift: 56 } do: [ :each |
 		self assertFailure: (self scan: each subject: 'a' max: 1 into: buffer) is: #'not found'.
 		self assertFailure: (self scan: each subject: nil max: 0 into: nil) is: #'not found' ].
 	self assert: (buffer allSatisfy: [ :each | each = 16r5A5A5A5A ]).

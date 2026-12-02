@@ -1,9 +1,12 @@
 "
-I test what PCRE2 does without the plugin: with the test hook `#pluginMissing` (or on a VM that has no `PCRE2Plugin`) everything that needs the plugin signals `PCRE2Unavailable` before anything is touched, and the rest works; with the test hook `#protocol`, a plugin of another protocol is refused. I need no plugin.
+I test what PCRE2 does without the plugin: with the test hook `#pluginMissing` (or on a VM that has no `PCRE2Plugin`) everything that needs the plugin signals `PCRE2Unavailable` before anything is touched (also the searches of a regex compiled before, and before the arguments are checked), and the rest works; with the test hook `#protocol`, a plugin of another protocol is refused. I need no plugin.
 "
 Class {
 	#name : 'PCRE2UnavailableTest',
 	#superclass : 'PCRE2TestCase',
+	#instVars : [
+		'regex'
+	],
 	#category : 'PCRE2-Tests-Tests',
 	#package : 'PCRE2-Tests',
 	#tag : 'Tests'
@@ -31,7 +34,29 @@ PCRE2UnavailableTest >> entryPoints [
 	^ {
 		  [ PCRE2 version ].
 		  [ PCRE2 budgetCompiled: 0 transient: 0 ].
-		  [ PCRE2Primitives ensureAvailable ] }
+		  [ PCRE2Primitives ensureAvailable ].
+		  [ PCRE2 compile: 'a' ].
+		  [ PCRE2 compile: 42 ].
+		  [ PCRE2 compile: 'a(' options: #( #caseless ) ].
+		  [ PCRE2Regex pattern: 'a' options: PCRE2Options new ] } , (regex
+		   ifNil: [ #(  ) ]
+		   ifNotNil: [ :re |
+			   {
+				   [ re search: 'a' ].
+				   [ re matches: 'a' ].
+				   [ re firstMatchIn: 'a' ].
+				   [ re matchesIn: 'a' ].
+				   [ re countIn: 'a' ].
+				   [ re matchingRangesIn: 'a' ].
+				   [ re isWindowable ].
+				   [ re search: 42 ] } ])
+]
+
+{ #category : 'running' }
+PCRE2UnavailableTest >> setUp [
+	super setUp.
+	"a regex made while the plugin is there: its searches signal PCRE2Unavailable too once the plugin is hidden"
+	PCRE2 isAvailable ifTrue: [ regex := PCRE2 compile: 'a' ]
 ]
 
 { #category : 'tests' }

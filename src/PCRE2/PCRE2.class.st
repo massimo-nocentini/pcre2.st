@@ -1,6 +1,7 @@
 "
 I am the facade of PCRE2, on my class side: the regular expressions of PCRE2 10.49, matched by the `PCRE2Plugin` of the VM, with PCRE2's own syntax (Perl-compatible) and API.
 
+- `compile:` and `compile:options:` (a `PCRE2Regex`; the options are `PCRE2Options` or an Array of their unary messages, `#( #caseless #multiline )`);
 - `isAvailable`, `pluginInfo` (a Dictionary, or nil without the plugin), `version` (`'10.49'`), `jitAvailable`;
 - `statistics` (the counters of the plugin, a Dictionary), `releaseAll` (frees every compiled code; regexes compile again when used), `budgetCompiled:transient:` (the memory the plugin may hold for compiled codes and use per call);
 - `defaultMatchContext` and `defaultMatchContext:` (the limits of every regex that has none of its own), `useJit` and `useJit:` (whether `PCRE2Options` ask for JIT code by default).
@@ -46,6 +47,25 @@ PCRE2 class >> defaultMatchContext: aMatchContext [
 	(aMatchContext isNil or: [ aMatchContext isKindOf: PCRE2MatchContext ]) ifFalse: [
 		^ PCRE2ArgumentError signal: 'not a PCRE2MatchContext: ' , aMatchContext printString ].
 	DefaultMatchContext := aMatchContext
+]
+
+{ #category : 'compiling' }
+PCRE2 class >> compile: aPattern [
+	"A PCRE2Regex of aPattern (a String, a Symbol, a Text, or a ByteArray of Latin-1 bytes) with PCRE2Options default"
+
+	^ self compile: aPattern options: PCRE2Options default
+]
+
+{ #category : 'compiling' }
+PCRE2 class >> compile: aPattern options: optionsOrArray [
+	"A PCRE2Regex of aPattern with optionsOrArray, PCRE2Options or an Array of their unary messages (#( #caseless #multiline )).  The mode of the pattern's own width is compiled at once (signals PCRE2CompileError); without the plugin, signals PCRE2Unavailable"
+
+	| options |
+	options := optionsOrArray isArray
+		           ifTrue: [ PCRE2Options fromArray: optionsOrArray ]
+		           ifFalse: [ optionsOrArray ].
+	PCRE2Primitives ensureAvailable.
+	^ PCRE2Regex pattern: aPattern options: options
 ]
 
 { #category : 'plugin' }

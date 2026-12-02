@@ -6,3 +6,10 @@ ProtoObject >> pcre2Failed [
 
 	^ false
 ]
+
+{ #category : '*PCRE2' }
+ProtoObject >> pcre2SubjectMode [
+	"The mode PCRE2 matches me in: I am not a subject"
+
+	^ PCRE2SubjectError signalFor: self
+]

@@ -10,7 +10,14 @@ Without the plugin (they always run):
 
 With the plugin (each test skips without it):
 
-- `PCRE2PrimitiveContractTest` the twelve primitives: layouts, known answers, argument checks in their order.
+- `PCRE2PrimitiveContractTest` the twelve primitives: layouts, known answers, argument checks in their order;
+- `PCRE2CompileTest` options, compile errors, names, the lazy codes per mode and variant;
+- `PCRE2MatchTest` every kind of subject, groups, empty matches, the testing messages, many calls, re-entrancy;
+- `PCRE2WidthTest` the 8-bit and the 32-bit libraries give the same answers; widening;
+- `PCRE2UnicodeTest` UCP, caseless matching, properties, values that are not code points;
+- `PCRE2LimitsTest` the match and heap limits, the timeout, time slices, other processes, concurrent searches, windows;
+- `PCRE2LifecycleTest` release, finalization, sessions, releaseAll and stale handles, the compiled budget;
+- `PCRE2EngineEquivalenceTest` the JIT and the interpreter, with and without time slices, give the same answers.
 "
 Class {
 	#name : 'ManifestPCRE2Tests',

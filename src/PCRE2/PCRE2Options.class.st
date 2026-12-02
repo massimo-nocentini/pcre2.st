@@ -443,11 +443,11 @@ PCRE2Options >> noStartOptimize [
 
 { #category : 'private' }
 PCRE2Options >> optionWordFor: mode [
-	"The compile option word for mode: the bits set, UCP when ucp, MATCH_INVALID_UTF when invalidUtf is #skip in a UTF mode (1 or 3)"
+	"The compile option word for mode: the bits set, UCP when ucp (but for a literal pattern, which PCRE2 compiles without it), MATCH_INVALID_UTF when invalidUtf is #skip in a UTF mode (1 or 3)"
 
 	| word |
 	word := compileBits.
-	ucp ifTrue: [ word := word bitOr: 16r20000 ].
+	(ucp and: [ self isLiteral not ]) ifTrue: [ word := word bitOr: 16r20000 ].
 	(invalidUtf = #skip and: [ mode = 1 or: [ mode = 3 ] ]) ifTrue: [ word := word bitOr: 16r4000000 ].
 	^ word
 ]
