@@ -1,5 +1,5 @@
 "
-I test the String conveniences (`pcre2Search:`, `pcre2AllRangesOf:`, `pcre2Substitute:with:`... on String, Symbol and Text) and `PCRE2RegexCache`: one regex per pattern and options, whatever the width of the pattern, the least recently used forgotten first, emptied at a new session and by `PCRE2 releaseAll`, a pattern that does not compile not kept, and processes sharing the cache.
+I test the String conveniences (`pcre2Search:`, `pcre2AllRangesOf:`, `pcre2Substitute:with:`... on String, Symbol and Text) and `PCRE2RegexCache`: one regex per pattern and options, whatever the width of the pattern, the least recently used forgotten first, emptied at a new session and by `PCRE2 releaseAll`, a pattern that does not compile not kept (and its error signalled outside the cache's Mutex), and processes sharing the cache.
 "
 Class {
 	#name : 'PCRE2ConvenienceTest',
@@ -107,6 +107,30 @@ PCRE2ConvenienceTest >> testCacheSession [
 	PCRE2Primitives testHook: #session value: Object new.
 	self assert: cache size equals: 0.
 	self deny: (cache regexFor: 'a' options: PCRE2Options default) identicalTo: regex
+]
+
+{ #category : 'tests' }
+PCRE2ConvenienceTest >> testCompileErrorBlocksNobody [
+	"A compile error is signalled outside the cache's Mutex: while a process sits in its handler (or a debugger), another process gets its regex"
+
+	| cache inHandler release result deadline |
+	cache := PCRE2RegexCache new.
+	inHandler := Semaphore new.
+	release := Semaphore new.
+	[
+	[ cache regexFor: 'a(' options: PCRE2Options default ]
+		on: PCRE2CompileError
+		do: [ :error |
+			inHandler signal.
+			release wait.
+			error return: nil ] ] forkAt: Processor activePriority.
+	[
+	self deny: (inHandler waitTimeoutSeconds: 10).
+	[ result := cache regexFor: 'b' options: PCRE2Options default ] forkAt: Processor activePriority.
+	deadline := Time millisecondClockValue + 5000.
+	[ result isNil and: [ Time millisecondClockValue < deadline ] ] whileTrue: [ (Delay forMilliseconds: 5) wait ].
+	self assert: result notNil.
+	self assert: result pattern equals: 'b' ] ensure: [ release signal ]
 ]
 
 { #category : 'tests' }
