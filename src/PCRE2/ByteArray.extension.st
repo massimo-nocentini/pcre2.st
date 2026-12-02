@@ -6,3 +6,10 @@ ByteArray >> pcre2SubjectMode [
 
 	^ 0
 ]
+
+{ #category : '*PCRE2' }
+ByteArray >> pcre2Utf8 [
+	"Me as a UTF-8 subject (PCRE2Utf8): myself when I am read-only, else a read-only copy"
+
+	^ PCRE2Utf8 on: self
+]

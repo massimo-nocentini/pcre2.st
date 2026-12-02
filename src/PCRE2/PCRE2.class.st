@@ -2,6 +2,8 @@
 I am the facade of PCRE2, on my class side: the regular expressions of PCRE2 10.49, matched by the `PCRE2Plugin` of the VM, with PCRE2's own syntax (Perl-compatible) and API.
 
 - `compile:` and `compile:options:` (a `PCRE2Regex`; the options are `PCRE2Options` or an Array of their unary messages, `#( #caseless #multiline )`);
+- `escape:` (the pattern that matches a String literally, also with `extended`; it needs no plugin);
+- `regexFor:` (the regex of the String conveniences for a pattern: compiled once and kept in `PCRE2RegexCache`);
 - `isAvailable`, `pluginInfo` (a Dictionary, or nil without the plugin), `version` (`'10.49'`), `jitAvailable`;
 - `statistics` (the counters of the plugin, a Dictionary), `releaseAll` (frees every compiled code; regexes compile again when used), `budgetCompiled:transient:` (the memory the plugin may hold for compiled codes and use per call);
 - `defaultMatchContext` and `defaultMatchContext:` (the limits of every regex that has none of its own), `useJit` and `useJit:` (whether `PCRE2Options` ask for JIT code by default).
@@ -100,10 +102,50 @@ PCRE2 class >> pluginInfo [
 		  answer ]
 ]
 
+{ #category : 'compiling' }
+PCRE2 class >> escape: aString [
+	"The pattern that matches aString literally: a backslash before every ASCII character that is not a letter, a digit or _ (space and # too, for extended), \x{0} for NUL, and \x{...} for the five characters PCRE2 skips in extended patterns (U+0085, U+200E, U+200F, U+2028, U+2029); any other character is kept.  Works without the plugin"
+
+	| source |
+	source := (aString isKindOf: Text)
+		          ifTrue: [ aString string ]
+		          ifFalse: [ aString ].
+	source isString ifFalse: [ ^ PCRE2ArgumentError signal: 'not a String: ' , aString printString ].
+	^ String new: source size * 2 streamContents: [ :stream |
+		  source do: [ :each |
+			  | value |
+			  value := each asInteger.
+			  value = 0
+				  ifTrue: [ stream nextPutAll: '\x{0}' ]
+				  ifFalse: [
+					  value < 128
+						  ifTrue: [
+							  ((value between: 48 and: 57) or: [ (value between: 65 and: 90) or: [ (value between: 97 and: 122) or: [ value = 95 ] ] ])
+								  ifFalse: [ stream nextPut: $\ ].
+							  stream nextPut: each ]
+						  ifFalse: [
+							  (#( 16r85 16r200E 16r200F 16r2028 16r2029 ) includes: value)
+								  ifTrue: [
+									  stream
+										  nextPutAll: '\x{';
+										  nextPutAll: (value printStringBase: 16) asLowercase;
+										  nextPut: $} ]
+								  ifFalse: [ stream nextPut: each ] ] ] ] ]
+]
+
+{ #category : 'compiling' }
+PCRE2 class >> regexFor: aPattern [
+	"The regex of the String conveniences for aPattern: aPattern itself when it is a PCRE2Regex, else the one PCRE2RegexCache keeps for it with the default options"
+
+	(aPattern isKindOf: PCRE2Regex) ifTrue: [ ^ aPattern ].
+	^ PCRE2RegexCache default regexFor: aPattern options: PCRE2Options default
+]
+
 { #category : 'plugin' }
 PCRE2 class >> releaseAll [
-	"Free every compiled code of the plugin: the regexes compile again when they are used.  Answer the number of codes freed (0 without the plugin)"
+	"Free every compiled code of the plugin and empty PCRE2RegexCache: the regexes compile again when they are used.  Answer the number of codes freed (0 without the plugin)"
 
+	PCRE2RegexCache default empty.
 	^ PCRE2Primitives freeAll
 ]
 

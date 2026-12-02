@@ -1,5 +1,5 @@
 "
-I test the packages themselves: the class comments (Markdown, lists rather than tables), the names, the extension methods (each begins with `pcre2`: nothing of Pharo is replaced), undeclared variables, the style of the tests of nil, and that Pharo's own regular expressions are not used (only a differential test may read them). I need no plugin.
+I test the packages themselves: the class comments (Markdown, lists rather than tables), the names, the extension methods (each begins with `pcre2`: nothing of Pharo is replaced), undeclared variables, the style of the tests of nil, and that Pharo's own regular expressions are not used (only the differential test and the benchmark may read them). I need no plugin.
 "
 Class {
 	#name : 'PCRE2PackageTest',
@@ -97,10 +97,10 @@ PCRE2PackageTest >> testNilStyle [
 
 { #category : 'tests' }
 PCRE2PackageTest >> testNoRx [
-	"No method names a class of Pharo's regular expressions or sends one of their String messages: there is no fallback to Rx (a differential test may read it)"
+	"No method names a class of Pharo's regular expressions or sends one of their String messages: there is no fallback to Rx (the differential test and the benchmark may read it)"
 
 	self methods do: [ :method |
-		(method methodClass name beginsWith: 'PCRE2RxDifferential') ifFalse: [
+		(#( #PCRE2RxDifferentialTest #PCRE2Benchmark ) includes: method methodClass instanceSide name) ifFalse: [
 			self
 				deny: (method literals anySatisfy: [ :each | (each isKindOf: Association) and: [ each key asString beginsWith: 'Rx' ] ])
 				description: [ method printString ].

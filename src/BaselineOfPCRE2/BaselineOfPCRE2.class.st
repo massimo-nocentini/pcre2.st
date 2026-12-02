@@ -5,6 +5,7 @@ The baseline of PCRE2 (https://github.com/massimo-nocentini/pcre2.st): the regul
 
 - `Core` (the package `PCRE2`: the facade, the options, the compiled regexes, their matches, the primitives and the errors);
 - `Tests` (`PCRE2-Tests`);
+- `Benchmarks` (`PCRE2-Benchmarks`: PCRE2's JIT and interpreter against Pharo's own regular expressions; not loaded by default);
 - `default` loads `Core` and `Tests`.
 
 ## Dependencies
@@ -24,9 +25,11 @@ BaselineOfPCRE2 >> baseline: spec [
 	spec for: #common do: [
 		spec
 			package: 'PCRE2';
-			package: 'PCRE2-Tests' with: [ spec requires: #( 'PCRE2' ) ].
+			package: 'PCRE2-Tests' with: [ spec requires: #( 'PCRE2' ) ];
+			package: 'PCRE2-Benchmarks' with: [ spec requires: #( 'PCRE2' ) ].
 		spec
 			group: 'Core' with: #( 'PCRE2' );
 			group: 'Tests' with: #( 'PCRE2-Tests' );
+			group: 'Benchmarks' with: #( 'PCRE2-Benchmarks' );
 			group: 'default' with: #( 'Core' 'Tests' ) ]
 ]

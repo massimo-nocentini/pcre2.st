@@ -6,6 +6,8 @@ I am one match of a `PCRE2Regex` in a subject: the `offsets` the plugin answered
 - `groupCount`, `groups` (the substrings of the groups 1 to `groupCount`, nil when unset), `namedGroups` (name -> substring or nil).
 
 Substrings are copied from the subject with `copyFrom:to:`, so a Symbol subject answers Strings.
+
+A match in a `PCRE2Utf8` subject has offsets in bytes: `byteInterval` and `byteIntervalAt:` are exact, `interval`, `start`, `stop` and the other intervals count characters (through the `PCRE2Utf8Index` of its search), `string` and `at:` answer decoded Strings and `byteString` the bytes. In every other subject one unit is one character, and `byteInterval` equals `interval`.
 "
 Class {
 	#name : 'PCRE2Match',
@@ -13,7 +15,8 @@ Class {
 	#instVars : [
 		'subject',
 		'regex',
-		'offsets'
+		'offsets',
+		'index'
 	],
 	#category : 'PCRE2-Core',
 	#package : 'PCRE2',
@@ -25,11 +28,48 @@ PCRE2Match class >> subject: aSubject regex: aRegex offsets: aWordArray [
 	^ self new setSubject: aSubject regex: aRegex offsets: aWordArray
 ]
 
+{ #category : 'instance creation' }
+PCRE2Match class >> subject: aSubject regex: aRegex offsets: aWordArray index: aPCRE2Utf8Index [
+	"A match in UTF-8 bytes (aSubject, a ByteArray), whose character intervals aPCRE2Utf8Index counts"
+
+	^ self new
+		  setSubject: aSubject regex: aRegex offsets: aWordArray;
+		  setIndex: aPCRE2Utf8Index;
+		  yourself
+]
+
 { #category : 'accessing' }
 PCRE2Match >> at: indexOrName [
 	"The substring of the group indexOrName (an Integer, 0 for the whole match, or a name), or nil when it is unset"
 
 	^ (self groupOf: indexOrName) ifNotNil: [ :group | self stringAt: group ]
+]
+
+{ #category : 'accessing' }
+PCRE2Match >> byteInterval [
+	"The interval of the whole match in code units: bytes in a UTF-8 subject, else characters (as interval)"
+
+	^ self byteIntervalAt: 0
+]
+
+{ #category : 'accessing' }
+PCRE2Match >> byteIntervalAt: indexOrName [
+	"The interval of a group in code units (bytes in a UTF-8 subject), or nil when it is unset"
+
+	| group start |
+	group := self groupOf: indexOrName.
+	start := offsets at: group * 2 + 1.
+	start = 16rFFFFFFFF ifTrue: [ ^ nil ].
+	^ start + 1 to: (offsets at: group * 2 + 2)
+]
+
+{ #category : 'accessing' }
+PCRE2Match >> byteString [
+	"The units of the whole match: a ByteArray of UTF-8 bytes in a UTF-8 subject, else the substring"
+
+	| start |
+	start := offsets at: 1.
+	^ subject copyFrom: start + 1 to: (offsets at: 2)
 ]
 
 { #category : 'private' }
@@ -78,7 +118,9 @@ PCRE2Match >> intervalAt: indexOrName [
 	group := self groupOf: indexOrName.
 	start := offsets at: group * 2 + 1.
 	start = 16rFFFFFFFF ifTrue: [ ^ nil ].
-	^ start + 1 to: (offsets at: group * 2 + 2)
+	^ index
+		  ifNil: [ start + 1 to: (offsets at: group * 2 + 2) ]
+		  ifNotNil: [ :utf8 | utf8 intervalFrom: start to: (offsets at: group * 2 + 2) ]
 ]
 
 { #category : 'testing' }
@@ -137,11 +179,18 @@ PCRE2Match >> setSubject: aSubject regex: aRegex offsets: aWordArray [
 	offsets := aWordArray
 ]
 
+{ #category : 'initialization' }
+PCRE2Match >> setIndex: aPCRE2Utf8Index [
+	index := aPCRE2Utf8Index
+]
+
 { #category : 'accessing' }
 PCRE2Match >> start [
 	"The index of the first character of the match"
 
-	^ (offsets at: 1) + 1
+	^ index
+		  ifNil: [ (offsets at: 1) + 1 ]
+		  ifNotNil: [ :utf8 | (utf8 charactersBefore: (offsets at: 1)) + 1 ]
 ]
 
 { #category : 'accessing' }
@@ -155,7 +204,9 @@ PCRE2Match >> startAt: indexOrName [
 PCRE2Match >> stop [
 	"The index of the last character of the match (start - 1 for an empty match)"
 
-	^ offsets at: 2
+	^ index
+		  ifNil: [ offsets at: 2 ]
+		  ifNotNil: [ :utf8 | utf8 charactersBefore: (offsets at: 2) ]
 ]
 
 { #category : 'accessing' }
@@ -176,10 +227,20 @@ PCRE2Match >> string [
 PCRE2Match >> stringAt: group [
 	"The substring of the group number group, or nil when it is unset"
 
-	| start |
+	| start units |
 	start := offsets at: group * 2 + 1.
 	start = 16rFFFFFFFF ifTrue: [ ^ nil ].
-	^ subject copyFrom: start + 1 to: (offsets at: group * 2 + 2)
+	units := subject copyFrom: start + 1 to: (offsets at: group * 2 + 2).
+	^ index
+		  ifNil: [ units ]
+		  ifNotNil: [ PCRE2Utf8 decode: units ]
+]
+
+{ #category : 'accessing' }
+PCRE2Match >> utf8Index [
+	"The PCRE2Utf8Index of my search in a UTF-8 subject, or nil"
+
+	^ index
 ]
 
 { #category : 'accessing' }

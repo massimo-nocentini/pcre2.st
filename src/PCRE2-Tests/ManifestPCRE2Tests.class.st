@@ -6,7 +6,8 @@ Without the plugin (they always run):
 - `PCRE2UnavailableTest` what PCRE2 does without the plugin (the test hooks `#pluginMissing` and `#protocol` of `PCRE2Primitives`);
 - `PCRE2OptionsTest` the bits and words of `PCRE2Options` and `PCRE2MatchContext`;
 - `PCRE2ErrorTest` the errors and `PCRE2Failure` (PCRE2's messages need the plugin);
-- `PCRE2PackageTest` the packages themselves.
+- `PCRE2PackageTest` the packages themselves;
+- `PCRE2EscapeTest` the rules of `PCRE2 escape:` (matching the escapes needs the plugin).
 
 With the plugin (each test skips without it):
 
@@ -15,9 +16,15 @@ With the plugin (each test skips without it):
 - `PCRE2MatchTest` every kind of subject, groups, empty matches, the testing messages, many calls, re-entrancy;
 - `PCRE2WidthTest` the 8-bit and the 32-bit libraries give the same answers; widening;
 - `PCRE2UnicodeTest` UCP, caseless matching, properties, values that are not code points;
+- `PCRE2Utf8Test` UTF-8 subjects: byte and character intervals, invalid UTF-8, a linear walk;
+- `PCRE2SubstituteTest` substitution and translation: PCRE2's replacement syntax, errors, growth, many calls, every kind of subject;
+- `PCRE2SplitTest` splitting;
+- `PCRE2ConvenienceTest` the String conveniences and `PCRE2RegexCache`;
 - `PCRE2LimitsTest` the match and heap limits, the timeout, time slices, other processes, concurrent searches, windows;
 - `PCRE2LifecycleTest` release, finalization, sessions, releaseAll and stale handles, the compiled budget;
-- `PCRE2EngineEquivalenceTest` the JIT and the interpreter, with and without time slices, give the same answers.
+- `PCRE2EngineEquivalenceTest` the JIT and the interpreter, with and without time slices, give the same answers;
+- `PCRE2RxDifferentialTest` PCRE2 and Pharo's own regular expressions find the same matches (read only);
+- `PCRE2TestdataTest` PCRE2's own test data (`testoutput1` and `testoutput4`, from the directory of `PCRE2_TESTDATA_DIR`; skipped when it is not set).
 "
 Class {
 	#name : 'ManifestPCRE2Tests',

@@ -10,6 +10,10 @@ Between calls:
 - `#'not found'` (the plugin freed the code: `PCRE2Primitives primFreeAll`, or another process released the regex) compiles the pattern again and resumes from the same place: no match is delivered twice;
 - in mode 3, a subject with values that are not code points (-27, -28) is matched in mode 2 instead;
 - a negative code signals its `PCRE2Error`, after the matches found before it were delivered.
+
+`substitute:options:` is the same loop over `primitiveSubstitute`: the plugin expands PCRE2's replacement for each match into my destination (a ByteString, a ByteArray, or a WideString for a 32-bit code), which grows when the plugin answers `OVERFLOW`, and the state words carry the operation from one call to the next. A replacement that a ByteString subject's 8-bit code cannot hold (a WideString with a character above 255) selects the 32-bit code, so the subject is widened like a wide pattern's; the answer is a ByteString again when it fits. In a UTF-8 subject the replacement is encoded to UTF-8 and the answer is a ByteArray.
+
+In a `PCRE2Utf8` subject the start is a character index, which I turn into a byte offset (`primUtf8Skip:from:count:`), and my `PCRE2Utf8Index` turns the byte offsets of the matches back into characters.
 "
 Class {
 	#name : 'PCRE2ScanOperation',
@@ -30,7 +34,12 @@ Class {
 		'buffer',
 		'calls',
 		'context',
-		'startTime'
+		'startTime',
+		'index',
+		'state',
+		'dest',
+		'replacement',
+		'substituteOptions'
 	],
 	#category : 'PCRE2-Backends',
 	#package : 'PCRE2',
@@ -47,6 +56,178 @@ PCRE2ScanOperation class >> regex: aRegex subject: aSubject variant: aSymbol sta
 		  variant: aSymbol
 		  start: anIndex
 		  max: anInteger
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> byteOffsetOf: characters [
+	"The byte offset of the UTF-8 subject after its first characters"
+
+	| offset |
+	characters = 0 ifTrue: [ ^ 0 ].
+	offset := PCRE2Primitives primUtf8Skip: units from: 0 count: characters.
+	offset pcre2Failed ifTrue: [ ^ offset signal ].
+	(offset = units size and: [ (PCRE2Primitives primUtf8Count: units from: 0 to: units size) < characters ]) ifTrue: [
+		^ PCRE2ArgumentError signal: 'the index ' , (characters + 1) printString , ' is outside the UTF-8 subject' ].
+	^ offset
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> callSubstitute [
+	"One call of primitiveSubstitute: its answer, after a stale handle is compiled again once"
+
+	| answer |
+	2 timesRepeat: [
+		code isLive ifFalse: [ self takeCode ].
+		answer := PCRE2Primitives
+			          primSubstitute: code handle
+			          subject: units
+			          replacement: replacement
+			          options: substituteOptions
+			          limits: limits
+			          into: dest
+			          state: state.
+		answer pcre2Failed ifFalse: [ ^ answer ].
+		answer isNotFound ifFalse: [ ^ answer signal ].
+		regex invalidate: code ].
+	^ answer signal
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> checkTimeout [
+	"Signal PCRE2MatchTimeout when the operation has run longer than the timeout of its match context"
+
+	context timeout ifNotNil: [ :timeout |
+		| elapsed |
+		elapsed := (Time millisecondClockValue - startTime) milliSeconds.
+		elapsed > timeout ifTrue: [ ^ PCRE2MatchTimeout signalElapsed: elapsed ] ]
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> growDestination [
+	"OVERFLOW: a destination twice as large, or as large as the plugin needs, with what is written"
+
+	| bigger |
+	bigger := dest class new: ((dest size * 2) max: (state at: 4) + (state at: 6)).
+	bigger replaceFrom: 1 to: (state at: 4) with: dest startingAt: 1.
+	dest := bigger
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> newDestination [
+	"An empty destination for the code's width: a WideString for a 32-bit code, else the kind of the subject's bytes"
+
+	| size |
+	size := units size + replacement size + 64.
+	code width = 32 ifTrue: [ ^ WideString new: size ].
+	^ units class == ByteArray
+		  ifTrue: [ ByteArray new: size ]
+		  ifFalse: [ ByteString new: size ]
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> nextCall: answer [
+	"Between two calls: prepare the subject once, tell the plugin a UTF subject is validated, check the timeout, and let other processes run after a time slice"
+
+	calls = 1 ifTrue: [ self prepareSecondCall ].
+	code isUtf ifTrue: [ limits at: 6 put: ((limits at: 6) bitOr: 4) ].
+	self checkTimeout.
+	answer = 2 ifTrue: [ Processor yield ]
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> prepareReplacement: aTemplate [
+	"The replacement the plugin reads: UTF-8 bytes in mode 1, a ByteString for an 8-bit code when it fits, else the 32-bit code is taken"
+
+	| source |
+	source := (aTemplate isKindOf: Text)
+		          ifTrue: [ aTemplate string ]
+		          ifFalse: [ aTemplate ].
+	(source isString or: [ source class == ByteArray ]) ifFalse: [
+		^ PCRE2ArgumentError signal: 'a replacement is a String or a ByteArray, not ' , aTemplate printString ].
+	mode = 1 ifTrue: [
+		^ replacement := source isString
+			                 ifTrue: [ source utf8Encoded ]
+			                 ifFalse: [ source ] ].
+	(code width = 8 and: [ source isString and: [ source isWideString ] ]) ifTrue: [
+		source isOctetString
+			ifTrue: [ source := source asByteString ]
+			ifFalse: [
+				mode := 2.
+				self takeCode ] ].
+	replacement := source
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> rangeFor: offsets [
+	"The character interval of the whole match of one record"
+
+	^ index
+		  ifNil: [ (offsets at: 1) + 1 to: (offsets at: 2) ]
+		  ifNotNil: [ :utf8 | utf8 intervalFrom: (offsets at: 1) to: (offsets at: 2) ]
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> startSubstitution [
+	"The state words of a substitution from the start, and an empty destination"
+
+	state := WordArray new: 12.
+	state
+		at: 1 put: next;
+		at: 3 put: next.
+	dest := self newDestination
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> signalSubstitution: answer [
+	"Signal the error of PCRE2's code answer to a substitution: the position of a replacement error is in the template"
+
+	| error |
+	error := PCRE2Error code: answer.
+	(error isKindOf: PCRE2SubstituteError) ifTrue: [ error position: (state at: 7) + 1 ].
+	^ error signal
+]
+
+{ #category : 'running' }
+PCRE2ScanOperation >> substitute: aTemplate options: optionBits [
+	"Replace the matches with PCRE2's expansion of aTemplate, as optionBits say (the SUBSTITUTE_* bits of primitiveSubstitute, GLOBAL for every match).  Answer the new String (a ByteArray for a ByteArray subject: UTF-8 for a UTF-8 one)"
+
+	| answer |
+	self prepare.
+	self prepareReplacement: aTemplate.
+	substituteOptions := optionBits.
+	self startSubstitution.
+	[
+	answer := self callSubstitute.
+	calls := calls + 1.
+	answer = 0 ifTrue: [ ^ self substitution ].
+	answer < 0
+		ifTrue: [
+			(self fallsBack: answer)
+				ifTrue: [ self startSubstitution ]
+				ifFalse: [ ^ self signalSubstitution: answer ] ]
+		ifFalse: [
+			answer = 1 ifTrue: [ self growDestination ].
+			self nextCall: answer ] ] repeat
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> substitution [
+	"The answer of a substitution: what the plugin wrote, a ByteString again when a ByteString was widened and the answer fits"
+
+	| answer |
+	answer := (state at: 4) = dest size
+		          ifTrue: [ dest ]
+		          ifFalse: [ dest copyFrom: 1 to: (state at: 4) ].
+	(code width = 32 and: [ (regex subjectUnits: subject) isString and: [ (regex subjectUnits: subject) isWideString not ] ])
+		ifTrue: [ answer isOctetString ifTrue: [ ^ answer asByteString ] ].
+	^ answer
+]
+
+{ #category : 'accessing' }
+PCRE2ScanOperation >> state [
+	"The state words of a substitution"
+
+	^ state
 ]
 
 { #category : 'private' }
@@ -109,13 +290,7 @@ PCRE2ScanOperation >> continueAfter: answer [
 	next := buffer at: 2.
 	nextOptions := buffer at: 3.
 	window := buffer at: 7.
-	calls = 1 ifTrue: [ self prepareSecondCall ].
-	code isUtf ifTrue: [ limits at: 6 put: ((limits at: 6) bitOr: 4) ].
-	context timeout ifNotNil: [ :timeout |
-		| elapsed |
-		elapsed := (Time millisecondClockValue - startTime) milliSeconds.
-		elapsed > timeout ifTrue: [ ^ PCRE2MatchTimeout signalElapsed: elapsed ] ].
-	answer = 2 ifTrue: [ Processor yield ]
+	self nextCall: answer
 ]
 
 { #category : 'private' }
@@ -134,7 +309,14 @@ PCRE2ScanOperation >> fallsBack: answer [
 PCRE2ScanOperation >> matchFor: offsets [
 	"A PCRE2Match of the offsets of one record"
 
-	^ PCRE2Match subject: (regex subjectUnits: subject) regex: regex offsets: offsets
+	^ index
+		  ifNil: [ PCRE2Match subject: (regex subjectUnits: subject) regex: regex offsets: offsets ]
+		  ifNotNil: [ :utf8 |
+			  PCRE2Match
+				  subject: utf8 bytes
+				  regex: regex
+				  offsets: offsets
+				  index: utf8 ]
 ]
 
 { #category : 'accessing' }
@@ -149,8 +331,13 @@ PCRE2ScanOperation >> prepare [
 	PCRE2Primitives ensureAvailable.
 	mode := regex modeOf: subject.
 	units := regex subjectUnits: subject.
-	(next between: 0 and: units size) ifFalse: [
-		^ PCRE2ArgumentError signal: 'the index ' , (next + 1) printString , ' is outside the subject (1 to ' , (units size + 1) printString , ')' ].
+	mode = 1
+		ifTrue: [
+			index := PCRE2Utf8Index on: units.
+			next := self byteOffsetOf: next ]
+		ifFalse: [
+			(next between: 0 and: units size) ifFalse: [
+				^ PCRE2ArgumentError signal: 'the index ' , (next + 1) printString , ' is outside the subject (1 to ' , (units size + 1) printString , ')' ] ].
 	context := regex matchContext ifNil: [ PCRE2 defaultMatchContext ].
 	limits := context limitsWords.
 	self takeCode.

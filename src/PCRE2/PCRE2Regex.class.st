@@ -21,6 +21,18 @@ Indices are 1-based and intervals inclusive.
 - `firstMatchIn:`, `firstMatchIn:startingAt:`, `matchAt:in:` (anchored at an index): a `PCRE2Match` or nil;
 - `matchesIn:` (an Array of `PCRE2Match`), `matchesIn:do:`, `matchesIn:collect:`, `matchingRangesIn:` (Intervals, no match objects), `countIn:`.
 
+A `PCRE2Utf8` (a ByteArray of UTF-8, `aByteArray pcre2Utf8`) is matched in mode 1, PCRE2's 8-bit library in UTF mode: its matches answer character intervals and decoded strings, and byte intervals too.
+
+## Rewriting and splitting
+
+- `copy:substituting:` replaces every match with PCRE2's expansion of a template: `$1`, `${2}`, `${name}`, `$$`, `$0` or `$&` (the match), and with the option `#extended` also `\n`, `\t`, `\x{hh}`, case forcing (`\U`, `\L`, `\u`, `\l`, `\E`), `${1:-default}` and `${1:+set:unset}`;
+- `copy:substitutingFirst:` the first match only; `copy:substituting:options:` with an Array of `#extended`, `#unsetEmpty` (an unset group expands to nothing instead of an error), `#unknownUnset` (an unknown group too), `#literal` (the template is plain text), `#first` (only the first match);
+- `copy:replacingMatchesWith:` plain text, no `$`;
+- `copy:translatingMatchesUsing:` the value of a block with each `PCRE2Match` (done in Smalltalk);
+- `split:` the pieces between the matches (empty pieces kept, groups ignored, an empty match splits too), `split:limit:` at most that many pieces, the last one the rest.
+
+Substitution runs in the plugin, cut by the time slices like a search; the answer is a String of the subject's kind (a ByteArray of UTF-8 for a `PCRE2Utf8`).
+
 Each search is a `PCRE2ScanOperation` with its own buffer, so a block may use the same regex again. The limits are those of `matchContext` (by default `PCRE2 defaultMatchContext`); `PCRE2MatchContext strict` is for untrusted patterns or subjects.
 
 ## Information
@@ -44,6 +56,18 @@ Class {
 	#package : 'PCRE2',
 	#tag : 'Core'
 }
+
+{ #category : 'accessing' }
+PCRE2Regex class >> substituteOptions [
+	"The substitution options of copy:substituting:options: and their bits"
+
+	^ Dictionary new
+		  at: #extended put: 16r200;
+		  at: #unsetEmpty put: 16r400;
+		  at: #unknownUnset put: 16r800;
+		  at: #literal put: 16r8000;
+		  yourself
+]
 
 { #category : 'instance creation' }
 PCRE2Regex class >> pattern: aPattern options: aPCRE2Options [
@@ -140,6 +164,61 @@ PCRE2Regex >> collectGarbage [
 
 	Smalltalk garbageCollect.
 	(Delay forMilliseconds: 10) wait
+]
+
+{ #category : 'rewriting' }
+PCRE2Regex >> copy: aSubject replacingMatchesWith: aString [
+	"A copy of aSubject with every match replaced by aString, as it is (no $ expansion)"
+
+	^ self copy: aSubject substituting: aString options: #( #literal )
+]
+
+{ #category : 'rewriting' }
+PCRE2Regex >> copy: aSubject substituting: aTemplate [
+	"A copy of aSubject with every match replaced by PCRE2's expansion of aTemplate ($1, ${name}, $$...)"
+
+	^ self copy: aSubject substituting: aTemplate options: #(  )
+]
+
+{ #category : 'rewriting' }
+PCRE2Regex >> copy: aSubject substituting: aTemplate options: anArray [
+	"A copy of aSubject with the matches replaced by PCRE2's expansion of aTemplate; anArray holds #extended, #unsetEmpty, #unknownUnset, #literal (substitution options of PCRE2) and #first (only the first match)"
+
+	| bits |
+	bits := 16r100.
+	anArray do: [ :each |
+		each = #first
+			ifTrue: [ bits := bits bitClear: 16r100 ]
+			ifFalse: [
+				bits := bits bitOr: (self class substituteOptions at: each ifAbsent: [
+						         ^ PCRE2ArgumentError signal: 'no substitution option ' , each printString ]) ] ].
+	^ (self operationOn: aSubject variant: #search from: 1 max: 1) substitute: aTemplate options: bits
+]
+
+{ #category : 'rewriting' }
+PCRE2Regex >> copy: aSubject substitutingFirst: aTemplate [
+	"A copy of aSubject with the first match replaced by PCRE2's expansion of aTemplate"
+
+	^ self copy: aSubject substituting: aTemplate options: #( #first )
+]
+
+{ #category : 'rewriting' }
+PCRE2Regex >> copy: aSubject translatingMatchesUsing: aBlock [
+	"A copy of aSubject with every match replaced by the value of aBlock with its PCRE2Match (a String; bytes for a ByteArray subject).  Every match is found before aBlock runs"
+
+	| matches units utf8 last |
+	matches := self matchesIn: aSubject.
+	units := self subjectUnits: aSubject.
+	utf8 := aSubject class == PCRE2Utf8.
+	last := 0.
+	^ (units isString
+		   ifTrue: [ String ]
+		   ifFalse: [ ByteArray ]) new: units size streamContents: [ :stream |
+		  matches do: [ :each |
+			  stream nextPutAll: (units copyFrom: last + 1 to: (each offsets at: 1)).
+			  stream nextPutAll: (self translation: (aBlock value: each) into: units utf8: utf8).
+			  last := each offsets at: 2 ].
+		  stream nextPutAll: (units copyFrom: last + 1 to: units size) ]
 ]
 
 { #category : 'information' }
@@ -288,9 +367,11 @@ PCRE2Regex >> matchesPrefix: aSubject [
 PCRE2Regex >> matchingRangesIn: aSubject [
 	"An Array of the Intervals of every match in aSubject (no match objects)"
 
+	| operation |
+	operation := self operationOn: aSubject variant: #search from: 1 max: nil.
 	^ Array streamContents: [ :stream |
-		  (self operationOn: aSubject variant: #search from: 1 max: nil)
-			  collect: [ :offsets | (offsets at: 1) + 1 to: (offsets at: 2) ]
+		  operation
+			  collect: [ :offsets | operation rangeFor: offsets ]
 			  do: [ :each | stream nextPut: each ] ]
 ]
 
@@ -387,13 +468,73 @@ PCRE2Regex >> setPattern: aPattern options: aPCRE2Options [
 	captureNames := #(  )
 ]
 
+{ #category : 'splitting' }
+PCRE2Regex >> split: aSubject [
+	"The pieces of aSubject between my matches (Strings; empty pieces kept, groups ignored)"
+
+	^ self split: aSubject limit: nil
+]
+
+{ #category : 'splitting' }
+PCRE2Regex >> split: aSubject limit: anInteger [
+	"The pieces of aSubject between my first anInteger - 1 matches, the last piece the rest (nil: every match)"
+
+	| units utf8 pieces last operation |
+	anInteger ifNotNil: [
+		(anInteger isInteger and: [ anInteger >= 1 ]) ifFalse: [ ^ PCRE2ArgumentError signal: 'a limit is a positive Integer, not ' , anInteger printString ] ].
+	units := self subjectUnits: aSubject.
+	utf8 := aSubject class == PCRE2Utf8.
+	anInteger = 1 ifTrue: [
+		aSubject pcre2SubjectMode.
+		^ { (self piece: units from: 0 to: units size utf8: utf8) } ].
+	pieces := OrderedCollection new.
+	last := 0.
+	operation := self
+		             operationOn: aSubject
+		             variant: #search
+		             from: 1
+		             max: (anInteger ifNotNil: [ anInteger - 1 ]).
+	operation
+		collect: [ :offsets | (offsets at: 1) -> (offsets at: 2) ]
+		do: [ :each |
+			pieces add: (self piece: units from: last to: each key utf8: utf8).
+			last := each value ].
+	pieces add: (self piece: units from: last to: units size utf8: utf8).
+	^ pieces asArray
+]
+
+{ #category : 'private' }
+PCRE2Regex >> piece: units from: start to: end utf8: aBoolean [
+	"The units from the 0-based offset start to end (excluded), decoded when they are UTF-8"
+
+	| piece |
+	piece := units copyFrom: start + 1 to: end.
+	^ aBoolean
+		  ifTrue: [ PCRE2Utf8 decode: piece ]
+		  ifFalse: [ piece ]
+]
+
+{ #category : 'private' }
+PCRE2Regex >> translation: anObject into: units utf8: aBoolean [
+	"What copy:translatingMatchesUsing: writes for the value anObject of its block"
+
+	units isString ifTrue: [
+		anObject isString ifFalse: [ ^ PCRE2ArgumentError signal: 'a translation is a String, not ' , anObject printString ].
+		^ anObject ].
+	anObject class == ByteArray ifTrue: [ ^ anObject ].
+	anObject isString ifFalse: [ ^ PCRE2ArgumentError signal: 'a translation is a String or a ByteArray, not ' , anObject printString ].
+	^ aBoolean
+		  ifTrue: [ anObject utf8Encoded ]
+		  ifFalse: [ anObject asByteArray ]
+]
+
 { #category : 'private' }
 PCRE2Regex >> subjectUnits: aSubject [
-	"What the plugin reads of aSubject: the string of a Text, else aSubject itself"
+	"What the plugin reads of aSubject: the string of a Text, the bytes of a PCRE2Utf8, else aSubject itself"
 
-	^ (aSubject isKindOf: Text)
-		  ifTrue: [ aSubject string ]
-		  ifFalse: [ aSubject ]
+	(aSubject isKindOf: Text) ifTrue: [ ^ aSubject string ].
+	aSubject class == PCRE2Utf8 ifTrue: [ ^ aSubject bytes ].
+	^ aSubject
 ]
 
 { #category : 'private' }
@@ -420,7 +561,7 @@ PCRE2Regex >> takeNamesFrom: aCode [
 					stop := base + 3.
 					[ stop <= (base + size) and: [ (bytes at: stop) ~= 0 ] ] whileTrue: [ stop := stop + 1 ].
 					name := (bytes copyFrom: base + 3 to: stop - 1) asString.
-					aCode mode = 1 ifTrue: [ name := name asByteArray utf8Decoded ] ]
+					aCode mode = 1 ifTrue: [ name := PCRE2Utf8 decode: name asByteArray ] ]
 				ifFalse: [
 					| littleEndian codePoints k |
 					littleEndian := EndianDetector isLittleEndian.

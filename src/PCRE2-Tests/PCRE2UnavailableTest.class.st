@@ -1,5 +1,5 @@
 "
-I test what PCRE2 does without the plugin: with the test hook `#pluginMissing` (or on a VM that has no `PCRE2Plugin`) everything that needs the plugin signals `PCRE2Unavailable` before anything is touched (also the searches of a regex compiled before, and before the arguments are checked), and the rest works; with the test hook `#protocol`, a plugin of another protocol is refused. I need no plugin.
+I test what PCRE2 does without the plugin: with the test hook `#pluginMissing` (or on a VM that has no `PCRE2Plugin`) everything that needs the plugin signals `PCRE2Unavailable` before anything is touched (also the searches, substitutions and splits of a regex compiled before, the String conveniences, and before the arguments are checked), and the rest works (options, match contexts, `escape:`, UTF-8 wrappers); with the test hook `#protocol`, a plugin of another protocol is refused. I need no plugin.
 "
 Class {
 	#name : 'PCRE2UnavailableTest',
@@ -38,7 +38,12 @@ PCRE2UnavailableTest >> entryPoints [
 		  [ PCRE2 compile: 'a' ].
 		  [ PCRE2 compile: 42 ].
 		  [ PCRE2 compile: 'a(' options: #( #caseless ) ].
-		  [ PCRE2Regex pattern: 'a' options: PCRE2Options new ] } , (regex
+		  [ PCRE2Regex pattern: 'a' options: PCRE2Options new ].
+		  [ PCRE2 regexFor: 'a' ].
+		  [ 'a' pcre2Search: 'a' ].
+		  [ 'a' pcre2Split: ',' ].
+		  [ 'a' asText pcre2Substitute: 'a' with: 'b' ].
+		  [ 'a' pcre2Regex ] } , (regex
 		   ifNil: [ #(  ) ]
 		   ifNotNil: [ :re |
 			   {
@@ -49,7 +54,11 @@ PCRE2UnavailableTest >> entryPoints [
 				   [ re countIn: 'a' ].
 				   [ re matchingRangesIn: 'a' ].
 				   [ re isWindowable ].
-				   [ re search: 42 ] } ])
+				   [ re search: 42 ].
+				   [ re copy: 'a' substituting: 'b' ].
+				   [ re copy: 'a' translatingMatchesUsing: [ :m | 'b' ] ].
+				   [ re split: 'a' ].
+				   [ re search: #[ 97 ] pcre2Utf8 ] } ])
 ]
 
 { #category : 'running' }
@@ -107,6 +116,8 @@ PCRE2UnavailableTest >> testOptionsWithoutThePlugin [
 	self assert: ((options contextWordsFor: 0) at: 1) equals: 5.
 	context := PCRE2MatchContext strict.
 	self assert: (context limitsWords at: 1) equals: 100000.
+	self assert: (PCRE2 escape: 'a.b') equals: 'a\.b'.
+	self assert: #[ 97 ] pcre2Utf8 bytes equals: #[ 97 ].
 	self assert: PCRE2 defaultMatchContext class identicalTo: PCRE2MatchContext
 ]
 

@@ -98,7 +98,7 @@ PCRE2MatchTest >> testPromotion [
 
 { #category : 'tests' }
 PCRE2MatchTest >> testReentrancy [
-	"A block that searches with the same regex does not disturb the outer search"
+	"A block that searches with the same regex, or with the same pattern through PCRE2RegexCache, does not disturb the outer search"
 
 	| regex subject plain nested |
 	regex := PCRE2 compile: '\d+'.
@@ -109,6 +109,8 @@ PCRE2MatchTest >> testReentrancy [
 		self assert: (regex search: 'x1y').
 		self assert: (regex matchesIn: '1 2 3') size equals: 3.
 		self assert: ((PCRE2 compile: '\d+') firstMatchIn: subject) interval equals: (1 to: 1).
+		self assert: (subject pcre2Search: '\d+') interval equals: (1 to: 1).
+		self assert: ('x12' pcre2AllRangesOf: '\d+') equals: { 2 to: 3 }.
 		nested add: each interval ].
 	self assert: nested asArray equals: plain.
 	self assert: plain size equals: 1000
