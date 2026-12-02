@@ -195,7 +195,7 @@ PCRE2Primitives class >> primSubstitute: handle subject: subject replacement: re
 
 { #category : 'primitives' }
 PCRE2Primitives class >> primUtf8Count: bytes from: start to: stop [
-	"The number of UTF-8 characters (bytes that are not 2r10xxxxxx) of bytes from the 0-based offset start to stop (excluded), or a PCRE2Failure"
+	"The number of UTF-8 characters of bytes from the 0-based offset start to stop (excluded), or a PCRE2Failure: valid sequences, and each byte that does not start one (PCRE2Utf8 class>>decode: makes it U+FFFD)"
 
 	<primitive: 'primitiveUtf8Count' module: 'PCRE2Plugin' error: ec>
 	^ PCRE2Failure on: ec
@@ -203,7 +203,7 @@ PCRE2Primitives class >> primUtf8Count: bytes from: start to: stop [
 
 { #category : 'primitives' }
 PCRE2Primitives class >> primUtf8Skip: bytes from: start count: count [
-	"The 0-based byte offset after skipping count UTF-8 characters of bytes from the 0-based offset start (it stops at the end), or a PCRE2Failure"
+	"The 0-based byte offset after skipping count UTF-8 characters (as primUtf8Count:from:to: counts them) of bytes from the 0-based offset start (it stops at the end), or a PCRE2Failure"
 
 	<primitive: 'primitiveUtf8Skip' module: 'PCRE2Plugin' error: ec>
 	^ PCRE2Failure on: ec

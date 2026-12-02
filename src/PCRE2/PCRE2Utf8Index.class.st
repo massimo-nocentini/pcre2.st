@@ -1,7 +1,9 @@
 "
-I turn byte offsets of a UTF-8 subject into character counts, for the `PCRE2Match`es of one search (`PCRE2Utf8`): I remember the last byte offset I was asked about and the number of characters before it, and count only the bytes between it and the next offset (`primUtf8Count:from:to:`, in C). A walk forward over every match thus counts each byte once; an offset before the last one starts again from the beginning.
+I turn byte offsets of a UTF-8 subject into character counts, for the `PCRE2Match`es of one search (`PCRE2Utf8`): I remember the last byte offset I was asked about and the number of characters before it, and count only the bytes between it and the next offset (`primUtf8Count:from:to:`, in C), forward, or backward when the next offset is before it and nearer to it than to the start. A walk over every match, asking each one for its interval and the intervals of its groups in any order, thus counts each byte a bounded number of times: about once, plus the bytes of the matches walked back over.
 
-`scanned` is the number of bytes I have counted so far (the tests check that a forward walk stays linear).
+A character is a valid UTF-8 sequence, or a byte that does not start one (possible with `invalidUtf: #skip`), as `PCRE2Utf8 class>>decode:` decodes it (one U+FFFD each): the character intervals index the decoded String.
+
+`scanned` is the number of bytes I have counted so far (the tests check that a walk stays linear).
 "
 Class {
 	#name : 'PCRE2Utf8Index',
@@ -29,16 +31,24 @@ PCRE2Utf8Index >> bytes [
 
 { #category : 'converting' }
 PCRE2Utf8Index >> charactersBefore: anOffset [
-	"The number of characters in the bytes before the 0-based byte offset anOffset"
+	"The number of characters in the bytes before the 0-based byte offset anOffset: counted from the last offset, forward or backward, or from the start when that is nearer"
 
 	| answer |
 	anOffset < byteOffset ifTrue: [
-		byteOffset := 0.
-		characters := 0 ].
-	answer := PCRE2Primitives primUtf8Count: bytes from: byteOffset to: anOffset.
-	answer pcre2Failed ifTrue: [ ^ answer signal ].
-	scanned := scanned + (anOffset - byteOffset).
-	characters := characters + answer.
+		anOffset < (byteOffset - anOffset) ifTrue: [
+			byteOffset := 0.
+			characters := 0 ] ].
+	anOffset < byteOffset
+		ifTrue: [
+			answer := PCRE2Primitives primUtf8Count: bytes from: anOffset to: byteOffset.
+			answer pcre2Failed ifTrue: [ ^ answer signal ].
+			scanned := scanned + (byteOffset - anOffset).
+			characters := characters - answer ]
+		ifFalse: [
+			answer := PCRE2Primitives primUtf8Count: bytes from: byteOffset to: anOffset.
+			answer pcre2Failed ifTrue: [ ^ answer signal ].
+			scanned := scanned + (anOffset - byteOffset).
+			characters := characters + answer ].
 	byteOffset := anOffset.
 	^ characters
 ]

@@ -3,7 +3,9 @@ I am a UTF-8 subject: a ByteArray that PCRE2 matches in mode 1 (its 8-bit librar
 
 `PCRE2Utf8 on: aByteArray` and `aByteArray pcre2Utf8` make me; `PCRE2Utf8 fromString: aString` encodes a String first. I keep `aByteArray` itself when it is read-only, else a read-only copy made once: the plugin then knows that the bytes it checked on the first call of a search cannot change, and skips the check on the next calls (send `beReadOnlyObject` to the ByteArray first to avoid the copy).
 
-The offsets of the plugin are byte offsets. A `PCRE2Match` of mine answers both: `byteInterval` (exact, in bytes) and `interval` (in characters, counted lazily by a `PCRE2Utf8Index` that all the matches of one search share, so that a walk over every match counts each byte once). `string` and `at:` answer decoded Strings, `byteString` the bytes. `firstMatchIn:startingAt:` takes a character index. Substitution answers a ByteArray (UTF-8; the replacement is encoded to UTF-8 first), splitting decoded Strings.
+With `invalidUtf: #skip` a byte that does not start a valid sequence is one character, which `string` decodes as U+FFFD: the character intervals and `firstMatchIn:startingAt:` count it, so they index `string`.
+
+The offsets of the plugin are byte offsets. A `PCRE2Match` of mine answers both: `byteInterval` (exact, in bytes) and `interval` (in characters, counted lazily by a `PCRE2Utf8Index` that all the matches of one search share, so that a walk over every match, its groups included, stays linear). `string` and `at:` answer decoded Strings, `byteString` the bytes. `firstMatchIn:startingAt:` takes a character index. Substitution answers a ByteArray (UTF-8; the replacement is encoded to UTF-8 first), splitting decoded Strings.
 "
 Class {
 	#name : 'PCRE2Utf8',
@@ -18,7 +20,7 @@ Class {
 
 { #category : 'converting' }
 PCRE2Utf8 class >> decode: aByteArray [
-	"The String of the UTF-8 bytes aByteArray (a ByteString when every character fits).  A byte that does not begin a valid sequence (possible with invalidUtf: #skip) becomes U+FFFD.  Unlike Pharo's utf8Decoded, a leading U+FEFF is a character like any other"
+	"The String of the UTF-8 bytes aByteArray (a ByteString when every character fits).  A byte that does not begin a valid sequence (possible with invalidUtf: #skip) becomes U+FFFD: the characters the plugin counts (primUtf8Count:from:to:), so that the character intervals of a match index this String.  Unlike Pharo's utf8Decoded, a leading U+FEFF is a character like any other"
 
 	| out i size |
 	size := aByteArray size.
