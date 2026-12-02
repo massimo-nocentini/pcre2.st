@@ -278,7 +278,10 @@ PCRE2PrimitiveContractTest >> testInfo [
 		ifTrue: [
 			self assert: (info at: 11) equals: 262144.
 			self assert: (info at: 12) equals: 50.
-			self assert: (info at: 13) equals: 8192.
+			"the JIT stack: 0 without the JIT in the build (-DPCRE2_PLUGIN_JIT=OFF)"
+			self assert: (info at: 13) equals: ((info at: 5) = 2
+					 ifTrue: [ 0 ]
+					 ifFalse: [ 8192 ]).
 			self assert: (info at: 18) equals: 300.
 			self assert: (info at: 19) equals: 512 ]
 		ifFalse: [
@@ -287,7 +290,11 @@ PCRE2PrimitiveContractTest >> testInfo [
 			self assert: (info at: 13) equals: 0.
 			self assert: (info at: 18) equals: 250.
 			self assert: (info at: 19) equals: 144 ].
-	self assert: (info at: 5) = 2 equals: (info at: 4) = 'emscripten'.
+	"JIT state 2 (not built): always on WebAssembly, natively with -DPCRE2_PLUGIN_JIT=OFF; then no JIT target and no JIT stack"
+	(info at: 4) = 'emscripten' ifTrue: [ self assert: (info at: 5) equals: 2 ].
+	(info at: 5) = 2 ifTrue: [
+		self assert: (info at: 6) isEmpty.
+		self assert: (info at: 13) equals: 0 ].
 	(16 to: 17) do: [ :i | self assert: (info at: i) > 0 ].
 	self assert: (info at: 14) > 0.
 	self assert: (info at: 17) equals: (1 bitShift: 20).

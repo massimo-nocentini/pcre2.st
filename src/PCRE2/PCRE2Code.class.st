@@ -82,7 +82,7 @@ PCRE2Code >> isWindowable [
 
 { #category : 'accessing' }
 PCRE2Code >> jitStatus [
-	"#jit (JIT code), #none (no JIT in the plugin: WebAssembly) or #interpreter (not asked for, refused, or no executable memory)"
+	"#jit (JIT code), #none (no JIT in the plugin: WebAssembly, or a native build with -DPCRE2_PLUGIN_JIT=OFF) or #interpreter (not asked for, refused, or no executable memory)"
 
 	(info at: 7) = 0 ifTrue: [ ^ #jit ].
 	(info at: 7) = 2 ifTrue: [ ^ #none ].

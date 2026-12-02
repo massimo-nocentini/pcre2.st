@@ -5,11 +5,11 @@ I am the limits of a search, as PCRE2's match context, plus the time slices of t
 - `depthLimit:` the backtracking depth (the JIT ignores it);
 - `heapLimit:` in KiB, the heap PCRE2's interpreter may use for backtracking (default 256 MiB natively, 16 MiB on WebAssembly);
 - `jitStackLimit:` in KiB, the largest JIT stack (default 8 MiB);
-- `timeSlice:` in milliseconds (default 50 natively, 20 on WebAssembly; 0: no slices): the plugin answers the image at least that often, between matches, and with the JIT also between windows of start positions, so that a long search lets other processes run;
-- `timeout:` a Duration or nil: the search signals `PCRE2MatchTimeout` when it has run longer, checked between slices;
+- `timeSlice:` in milliseconds (default 50 natively, 20 on WebAssembly; 0: no slices): a call of the plugin ends after its slice, between matches, and with the JIT also between windows of start positions, so that a long search lets other processes run; with the interpreter (WebAssembly always, `PHARO_PCRE2_NO_JIT`, `useJit: false`, no JIT code) only between matches, so a long stretch without a match is one call that the slice does not cut;
+- `timeout:` a Duration or nil: the search signals `PCRE2MatchTimeout` when it has run longer, checked between the calls of the plugin (so, with the interpreter, not within a stretch without a match);
 - `useJit:` false asks for PCRE2's interpreter even where the regex has JIT code.
 
-The bound of one call of the plugin is about the time slice plus the time of one start position at the match limit with the JIT; with the interpreter (WebAssembly, `PHARO_PCRE2_NO_JIT`, no JIT code) a search is cut only between matches. `strict` (match limit 100,000, heap limit 4,096 KiB, timeout 1 second) is for untrusted patterns or subjects.
+The bound of one call of the plugin is about the time slice plus the time of one start position at the match limit with the JIT; with the interpreter (WebAssembly, `PHARO_PCRE2_NO_JIT`, `useJit: false`, no JIT code) a search is cut only between matches, so a call without a match is bounded only by the subject's length times one start position at the match limit (docs/PCRE2.md, Blocking and time slices). `strict` (match limit 100,000, heap limit 4,096 KiB, timeout 1 second) is for untrusted patterns or subjects; on WebAssembly keep untrusted subjects short too.
 "
 Class {
 	#name : 'PCRE2MatchContext',

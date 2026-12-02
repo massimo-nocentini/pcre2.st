@@ -1,5 +1,5 @@
 "
-I am signalled when a search runs longer than the `timeout` of its `PCRE2MatchContext`: the plugin answers between its time slices, and the timeout is checked there. My `elapsed` is the Duration the search took; my `limitName` is `#time`.
+I am signalled when a search runs longer than the `timeout` of its `PCRE2MatchContext`: the timeout is checked between the calls of the plugin, which end at a time slice with the JIT, but with the interpreter (WebAssembly, `PHARO_PCRE2_NO_JIT`, `useJit: false`) only after a match, so a long stretch without a match is not cut and may run past the timeout. My `elapsed` is the Duration the search took; my `limitName` is `#time`.
 "
 Class {
 	#name : 'PCRE2MatchTimeout',

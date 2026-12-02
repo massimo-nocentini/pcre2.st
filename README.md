@@ -53,8 +53,10 @@ PCRE2 escape: 'a.b*c(1)'.                                            "'a\.b\*c\(
 A subject is matched in place by the library of its width; offsets are character indices, no subject is converted:
 
 - ByteString, ByteSymbol and ByteArray (raw bytes): mode 0, the 8-bit library, Latin-1 (with UCP, `é` is a word character and `É` matches `é` caselessly);
+- a pattern may be a ByteArray too: its bytes are Latin-1 for the subjects of modes 0 and 2, but UTF-8 for a `PCRE2Utf8` subject (mode 1), where `#[233]` is a cut character and a compile error; a String pattern is encoded to UTF-8 for mode 1 instead;
+- group names that are not ASCII and `\N{U+hhhh}` work only in the UTF modes (1 and 3), and `PCRE2 compile:` compiles the pattern's own mode at once: mode 0 for a ByteString pattern, whatever `utf32:` says, so such a pattern signals `PCRE2CompileError` there. Use `\x{3BB}` (any mode) and ASCII names, or a WideString pattern with `utf32: true` (`PCRE2 compile: '\N{U+3BB}' asWideString options: (PCRE2Options new utf32: true; yourself)`), which compiles mode 3;
 - WideString and WideSymbol: mode 2, the 32-bit library, every 32-bit value a character (valid code points get Unicode semantics through UCP; `PCRE2Options>>utf32: true` asks for mode 3, strict UTF-32, which falls back to mode 2 for a subject with values that are not code points);
-- `PCRE2Utf8` (`aByteArray pcre2Utf8`, or `PCRE2Utf8 fromString: aString`): mode 1, the 8-bit library in UTF mode; its matches answer character intervals (`interval`, counted lazily, in linear time for a walk over all the matches) and byte intervals (`byteInterval`), decoded strings (`string`, `at:`) and bytes (`byteString`); start indices are characters; the bytes are kept read-only so that the plugin checks the UTF-8 once per search;
+- `PCRE2Utf8` (`aByteArray pcre2Utf8`, or `PCRE2Utf8 fromString: aString`): mode 1, the 8-bit library in UTF mode; its matches answer character intervals (`interval`, counted lazily, in linear time for a walk over all the matches and their groups; with `invalidUtf: #skip` a byte that does not start a valid sequence is one character, U+FFFD in `string`) and byte intervals (`byteInterval`), decoded strings (`string`, `at:`) and bytes (`byteString`); start indices are characters; the bytes are kept read-only so that the plugin checks the UTF-8 once per search;
 - Text: its string.
 
 A regex compiles one code per mode, lazily, the first time a subject needs it; `PCRE2 compile:` compiles the pattern's own mode at once, so that a syntax error shows. A pattern that the 8-bit library cannot hold (a character above 255, `\x{100}`) still matches ByteStrings: its 32-bit code is used, the plugin widens the subject for the first call, and a long search goes on with one `asWideString` (the only conversion, and only in that case).
@@ -78,7 +80,7 @@ Each search has its own buffer, so a block may use the same regex again, from th
 - `copy:replacingMatchesWith:` (plain text, no `$`), `copy:translatingMatchesUsing:` (the value of a block for each `PCRE2Match`);
 - `split:` (the pieces between the matches; empty pieces kept, groups ignored, an empty match splits too: `(PCRE2 compile: ',') split: 'a,,b,'` is `#('a' '' 'b' '')`) and `split:limit:`.
 
-Substitution runs in the plugin (`pcre2_substitute` for each match), cut by time slices like a search; the answer is a String of the subject's kind (a replacement with characters above 255 on a ByteString selects the 32-bit code and gives a WideString), a ByteArray of UTF-8 for a `PCRE2Utf8`.
+Substitution runs in the plugin (`pcre2_substitute` for each match), cut by time slices like a search; the answer is a String of the subject's kind (a replacement with characters above 255 on a ByteString selects the 32-bit code and gives a WideString; on a raw ByteArray it signals `PCRE2ArgumentError`), a ByteArray of UTF-8 for a `PCRE2Utf8`.
 
 ## Conveniences
 
@@ -86,15 +88,15 @@ On String (and so Symbol) and Text, the receiver being the subject: `pcre2Matche
 
 ## Options, limits and errors
 
-- `PCRE2Options` (or an Array of its unary messages, `#(#caseless #multiline)`): the compile options of PCRE2 (`caseless multiline dotAll extended extendedMore ungreedy anchored literal dupNames noAutoCapture ...`), its extra options (`matchWord matchLine asciiDigits ...`), `ucp:` (true by default), `newline:` (`#anycrlf` by default: Pharo's text uses CR), `bsr:`, `utf32:`, `invalidUtf: #skip`, `jit:`.
-- `PCRE2MatchContext`: `matchLimit:`, `depthLimit:`, `heapLimit:`, `jitStackLimit:`, `timeSlice:` (milliseconds; the plugin answers the image at least that often), `timeout:`, `useJit:`. `PCRE2MatchContext strict` (match limit 100,000, heap 4 MiB, timeout 1 s) is for untrusted patterns or subjects: with the JIT a call of the plugin lasts about one time slice plus one start position at the match limit; with the interpreter (WebAssembly, `PHARO_PCRE2_NO_JIT=1`, no JIT code) a search is cut only between matches, so its bound is the match limit times the subject's length.
+- `PCRE2Options` (or an Array of its unary messages, `#(#caseless #multiline)`): the compile options of PCRE2 (`caseless multiline dotAll extended extendedMore ungreedy anchored literal dupNames noAutoCapture ...`), its extra options (`matchWord matchLine asciiDigits ...`), `ucp:` (true by default), `newline:` (`#anycrlf` by default: Pharo's text uses CR), `bsr:`, `utf32:`, `invalidUtf: #skip`, `jit:` (by default `PCRE2 useJit`, read when a code is compiled: `PCRE2 useJit: false` applies to the codes compiled afterwards, `PCRE2 releaseAll` makes every regex compile again). `literal` with `caseless` compiles `PCRE2 escape:` of the pattern, with UCP, since PCRE2 refuses UCP with LITERAL.
+- `PCRE2MatchContext`: `matchLimit:`, `depthLimit:`, `heapLimit:`, `jitStackLimit:`, `timeSlice:` (milliseconds; with the JIT a call of the plugin ends at least that often; with the interpreter only after a match, and `timeout:` is checked only between calls, so a long stretch without a match is neither cut nor timed out), `timeout:`, `useJit:`. `PCRE2MatchContext strict` (match limit 100,000, heap 4 MiB, timeout 1 s) is for untrusted patterns or subjects: with the JIT a call of the plugin lasts about one time slice plus one start position at the match limit; with the interpreter (WebAssembly, `PHARO_PCRE2_NO_JIT=1`, no JIT code) a search is cut only between matches, so its bound is the match limit times the subject's length.
 - Errors (`on: PCRE2Error`): `PCRE2Unavailable`, `PCRE2CompileError` (PCRE2's code, message and 1-based position), `PCRE2LimitExceeded` (`limitName`), `PCRE2MatchTimeout`, `PCRE2UtfError` (the position of the bad byte or character), `PCRE2SubstituteError` (the position in the template), `PCRE2SubjectError`, `PCRE2ArgumentError`, `PCRE2InternalError` (a bug of the plugin or of pcre2.st).
 
 Compiled codes live in C memory: `release` frees a regex's codes at once, finalization frees them when the regex is collected, `PCRE2 releaseAll` frees all of them, and regexes compile again when used (also after an image restart).
 
 ## Tests
 
-`PCRE2-Tests` has 19 test classes and 173 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
+`PCRE2-Tests` has 19 test classes and 184 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
 
 ```sh
 PCRE2_TESTDATA_DIR=<pcre2-10.49>/testdata sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir> <image>
@@ -103,9 +105,9 @@ PCRE2_EXPECT_PLUGIN=no sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir with
 
 Results on 2026-12-02 (Linux x86_64, the native VM of pharo-vm's branch `pharo-12-pcre2`):
 
-- Pharo 12, 13, 14 and 15 with the plugin: 173 runs, 173 passed, in about 5 seconds;
-- with `PHARO_PCRE2_NO_JIT=1`: 117 passed, 56 skipped (the `#jit` runs);
-- without the plugin: 28 passed, 145 skipped ("PCRE2Plugin not available");
+- Pharo 12, 13, 14 and 15 with the plugin: 184 runs, 184 passed, in about 6 seconds;
+- with `PHARO_PCRE2_NO_JIT=1` and no test data: 121 passed, 63 skipped (the `#jit` runs and `PCRE2TestdataTest`);
+- without the plugin: 28 passed, 156 skipped ("PCRE2Plugin not available");
 - `PCRE2TestdataTest` with PCRE2's own test data, in each engine: `testoutput1` (1379 blocks, 111 skipped for their modifiers or directives) 2474 subjects in mode 0 and 2474 in mode 2, no difference; `testoutput4` 1288 subjects of its UTF blocks in mode 3 (UTF-32) and 1288 in mode 1 (UTF-8), no difference, 1355 in mode 2 with 171 allowed differences (161 caseless matches above 127, which in a mode that is not UTF need UCP, the default of `PCRE2Options`, and then give pcre2test's answer; 7 group names that are not ASCII; 3 `\N{U+...}`), and the 77 subjects of its other blocks in mode 0, no difference;
 - `PCRE2RxDifferentialTest`: 30 patterns on 100 random ASCII subjects, the same ranges as Pharo's Rx.
 
