@@ -169,7 +169,15 @@ PCRE2OptionsTest >> testOptionWord [
 	self assert: (options optionWordFor: 3) equals: 16r4000000.
 	options := PCRE2Options new neverUcp.
 	self deny: options ucp.
-	self assert: (options optionWordFor: 0) equals: 16r800
+	self assert: (options optionWordFor: 0) equals: 16r800.
+	"literal: no UCP (PCRE2 refuses it), unless caseless: escaped, without LITERAL, with UCP"
+	options := PCRE2Options literal.
+	self deny: options escapesLiteral.
+	self assert: (options optionWordFor: 0) equals: 16r2000000.
+	options caseless.
+	self assert: options escapesLiteral.
+	self assert: (options optionWordFor: 0) equals: 16r20008.
+	self assert: (options optionWordFor: 0 escaped: false) equals: 16r2000008
 ]
 
 { #category : 'tests' }

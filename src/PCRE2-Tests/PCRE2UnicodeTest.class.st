@@ -16,6 +16,45 @@ PCRE2UnicodeTest >> setUp [
 ]
 
 { #category : 'tests' }
+PCRE2UnicodeTest >> testUtfOnlySyntax [
+	"\N{U+hhhh} and group names that are not ASCII: only in the UTF modes, and a ByteString pattern is compiled in mode 0 at once, whatever utf32: says; a WideString pattern with utf32: true compiles mode 3"
+
+	| utf32 regex |
+	utf32 := PCRE2Options new
+		         utf32: true;
+		         yourself.
+	self should: [ PCRE2 compile: '\N{U+3BB}' options: utf32 ] raise: PCRE2CompileError.
+	regex := PCRE2 compile: '\N{U+3BB}' asWideString options: utf32.
+	self assert: (regex search: (self stringOf: #( 97 16r3BB ))).
+	regex := PCRE2 compile: (self wide: '(?<' , (self stringOf: #( 233 )) , '>a)') options: utf32.
+	self assert: regex captureNames equals: { self stringOf: #( 233 ) }.
+	self assert: ((PCRE2 compile: '\x{3BB}') search: (self stringOf: #( 16r3BB )))
+]
+
+{ #category : 'tests' }
+PCRE2UnicodeTest >> testLiteralCaseless [
+	"literal and caseless fold beyond ASCII too, in every mode (the pattern is compiled escaped, with UCP)"
+
+	| options regex |
+	options := PCRE2Options literal.
+	options caseless.
+	regex := PCRE2 compile: (self stringOf: #( 233 )) options: options.
+	self assert: (regex search: (self stringOf: #( 201 ))).
+	self assert: (regex search: (self wide: (self stringOf: #( 201 )))).
+	self assert: (regex search: (PCRE2Utf8 fromString: (self stringOf: #( 201 )))).
+	regex := PCRE2 compile: (self stringOf: #( 99 97 102 233 )) options: options.
+	self assert: (regex search: (self stringOf: #( 67 65 70 201 ))).
+	"still literal: metacharacters are text"
+	regex := PCRE2 compile: 'a.b(\d' options: options.
+	self assert: (regex firstMatchIn: 'xA.B(\D') interval equals: (2 to: 7).
+	self deny: (regex search: 'axb(1').
+	"without UCP, LITERAL itself: ASCII only above 127 in mode 0"
+	options ucp: false.
+	self deny: ((PCRE2 compile: (self stringOf: #( 233 )) options: options) search: (self stringOf: #( 201 ))).
+	self assert: ((PCRE2 compile: 'abc' options: options) search: 'xABC')
+]
+
+{ #category : 'tests' }
 PCRE2UnicodeTest >> testCaseless [
 	| regex |
 	regex := PCRE2 compile: (self stringOf: #( 201 )) options: #( #caseless ).

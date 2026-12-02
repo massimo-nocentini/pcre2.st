@@ -5,7 +5,7 @@ I am a compiled regular expression: a pattern (a read-only copy of the one given
 
 A subject is matched where it is, by the library of its width, and offsets are character indices:
 
-- ByteString, ByteSymbol, ByteArray (raw bytes): mode 0, PCRE2's 8-bit library, Latin-1;
+- ByteString, ByteSymbol, ByteArray (raw bytes): mode 0, PCRE2's 8-bit library, Latin-1 (a ByteArray pattern is Latin-1 there and in mode 2, but UTF-8 for a `PCRE2Utf8` subject, mode 1);
 - WideString, WideSymbol: mode 2, the 32-bit library, every 32-bit value a character (mode 3, UTF-32, with `PCRE2Options>>utf32:`; a subject with values that are not code points then falls back to mode 2);
 - Text: its string.
 
@@ -37,7 +37,7 @@ Each search is a `PCRE2ScanOperation` with its own buffer, so a block may use th
 
 ## Information
 
-`pattern`, `options`, `captureCount`, `captureNames` (group order, nil for an unnamed group), `namedGroups` (name -> group numbers), `jitStatus` (mode -> `#jit`, `#interpreter` or `#none`), `isWindowable` (whether a ByteString search is cut into windows between time slices: JIT code and a pattern without anchoring, `\G`, `(*COMMIT)`, `(*SKIP)`...).
+`pattern`, `options`, `captureCount`, `captureNames` (group order, nil for an unnamed group), `namedGroups` (name -> group numbers), `jitStatus` (mode -> `#jit`, `#interpreter` or `#none`), `isWindowable` (whether a ByteString search is cut into windows between time slices: JIT code, a pattern without anchoring, `\G`, `(*COMMIT)`, `(*SKIP)`..., and a match context that uses the JIT with time slices).
 
 Lazy compilation tolerates races: when two processes compile the same code, the first stored wins and the other is released at once. `release` frees every code now; I compile again when used.
 "
@@ -121,15 +121,20 @@ PCRE2Regex >> codeFor: mode variant: variant [
 PCRE2Regex >> compile: mode variant: variant [
 	"A new PCRE2Code of my pattern for mode and variant, or #impossible.  Over budget or a full table: collect garbage (finalization frees the codes no regex holds) and try once more"
 
-	| word context info answer |
+	| escaped source word context info answer |
 	PCRE2Primitives ensureAvailable.
-	word := (options optionWordFor: mode) bitOr: (self variantBits: variant).
+	"a literal caseless String pattern with ucp: its escape, with UCP (PCRE2Options>>escapesLiteral)"
+	escaped := options escapesLiteral and: [ pattern isString ].
+	source := escaped
+		          ifTrue: [ PCRE2 escape: pattern ]
+		          ifFalse: [ pattern ].
+	word := (options optionWordFor: mode escaped: escaped) bitOr: (self variantBits: variant).
 	context := options contextWordsFor: mode.
 	info := WordArray new: 16.
-	answer := PCRE2Primitives primCompile: pattern mode: mode options: word context: context info: info.
+	answer := PCRE2Primitives primCompile: source mode: mode options: word context: context info: info.
 	(answer = 1 or: [ answer = 2 ]) ifTrue: [
 		self collectGarbage.
-		answer := PCRE2Primitives primCompile: pattern mode: mode options: word context: context info: info ].
+		answer := PCRE2Primitives primCompile: source mode: mode options: word context: context info: info ].
 	answer pcre2Failed ifTrue: [ ^ answer signal ].
 	answer >= (1 bitShift: 56) ifTrue: [
 		^ PCRE2Code
@@ -283,10 +288,12 @@ PCRE2Regex >> invalidate: aCode [
 
 { #category : 'information' }
 PCRE2Regex >> isWindowable [
-	"Whether a search of a ByteString is cut into windows of start positions between time slices (JIT code, and a pattern that allows windows); without, a search is cut only between matches"
+	"Whether a search of a ByteString is cut into windows of start positions between time slices: JIT code, a pattern that allows windows, and a match context (mine, or PCRE2 defaultMatchContext) that runs the JIT (usesJit) with time slices (timeSlice not 0); without, a search is cut only between matches"
 
-	| code |
+	| code context |
 	PCRE2Primitives ensureAvailable.
+	context := matchContext ifNil: [ PCRE2 defaultMatchContext ].
+	(context usesJit and: [ context timeSlice ~= 0 ]) ifFalse: [ ^ false ].
 	code := self codeFor: 0 variant: #search.
 	code == #impossible ifTrue: [ code := self codeFor: 2 variant: #search ].
 	^ code isWindowable

@@ -11,7 +11,7 @@ Each of these sets one of PCRE2's extra options: `matchWord`, `matchLine`, `badE
 
 ## Settings
 
-- `ucp:` (true by default): Unicode properties for `\w`, `\d`, `\s`, `\b`, POSIX classes and caseless matching, in every mode (`é` is a word character, `É` and `é` match caselessly);
+- `ucp:` (true by default): Unicode properties for `\w`, `\d`, `\s`, `\b`, POSIX classes and caseless matching, in every mode (`é` is a word character, `É` and `é` match caselessly). PCRE2 refuses UCP with `literal`, so a `literal` and `caseless` String pattern is compiled as `PCRE2 escape:` of it, without LITERAL and with UCP (`escapesLiteral`): it matches the same text, caselessly beyond ASCII too; a ByteArray pattern stays LITERAL, without UCP (ASCII caseless in modes 0 and 2);
 - `newline:` `#anycrlf` by default (Pharo's text uses CR), or `#lf`, `#cr`, `#crlf`, `#any`, `#nul`;
 - `bsr:` what `\R` matches, `#unicode` (PCRE2's default) or `#anycrlf`;
 - `utf32:` (false by default): WideString subjects are matched in mode 3 (UTF-32, valid code points only) instead of mode 2 (every 32-bit value is a character);
@@ -328,6 +328,13 @@ PCRE2Options >> isCaseless [
 ]
 
 { #category : 'testing' }
+PCRE2Options >> escapesLiteral [
+	"Whether a literal String pattern is compiled as PCRE2 escape: of it, without LITERAL and with UCP: when it is caseless and ucp is true, since PCRE2 refuses UCP with LITERAL and caseless matching would then fold only ASCII in modes 0 and 2"
+
+	^ ucp and: [ self isLiteral and: [ self isCaseless ] ]
+]
+
+{ #category : 'testing' }
 PCRE2Options >> isLiteral [
 	^ (compileBits bitAnd: 16r2000000) ~= 0
 ]
@@ -443,11 +450,19 @@ PCRE2Options >> noStartOptimize [
 
 { #category : 'private' }
 PCRE2Options >> optionWordFor: mode [
-	"The compile option word for mode: the bits set, UCP when ucp (but for a literal pattern, which PCRE2 compiles without it), MATCH_INVALID_UTF when invalidUtf is #skip in a UTF mode (1 or 3)"
+	"The compile option word for mode, for a String pattern"
+
+	^ self optionWordFor: mode escaped: self escapesLiteral
+]
+
+{ #category : 'private' }
+PCRE2Options >> optionWordFor: mode escaped: aBoolean [
+	"The compile option word for mode: the bits set, UCP when ucp (but for a literal pattern, which PCRE2 compiles without it, unless aBoolean: the pattern is then compiled escaped, without LITERAL), MATCH_INVALID_UTF when invalidUtf is #skip in a UTF mode (1 or 3)"
 
 	| word |
 	word := compileBits.
-	(ucp and: [ self isLiteral not ]) ifTrue: [ word := word bitOr: 16r20000 ].
+	aBoolean ifTrue: [ word := word bitClear: 16r2000000 ].
+	(ucp and: [ aBoolean or: [ self isLiteral not ] ]) ifTrue: [ word := word bitOr: 16r20000 ].
 	(invalidUtf = #skip and: [ mode = 1 or: [ mode = 3 ] ]) ifTrue: [ word := word bitOr: 16r4000000 ].
 	^ word
 ]

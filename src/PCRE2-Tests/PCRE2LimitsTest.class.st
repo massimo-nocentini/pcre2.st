@@ -134,5 +134,12 @@ PCRE2LimitsTest >> testWindowable [
 	self deny: (PCRE2 compile: '^x') isWindowable.
 	self deny: (PCRE2 compile: '(*COMMIT)x') isWindowable.
 	self deny: (PCRE2 compile: 'x' options: #( #firstLine )) isWindowable.
-	self assert: (PCRE2 compile: '\d+') isWindowable equals: (engine = #jit and: [ PCRE2 jitAvailable ])
+	self assert: (PCRE2 compile: '\d+') isWindowable equals: (engine = #jit and: [ PCRE2 jitAvailable ]).
+	"the match context counts: no JIT, or no time slices, no windows"
+	self deny: ((PCRE2 compile: '\d+')
+			 matchContext: (PCRE2MatchContext new useJit: false; yourself);
+			 isWindowable).
+	self deny: ((PCRE2 compile: '\d+')
+			 matchContext: (PCRE2MatchContext new timeSlice: 0; yourself);
+			 isWindowable)
 ]
