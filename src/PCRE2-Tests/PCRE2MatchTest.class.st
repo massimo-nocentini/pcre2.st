@@ -97,6 +97,28 @@ PCRE2MatchTest >> testPromotion [
 ]
 
 { #category : 'tests' }
+PCRE2MatchTest >> testPromotionDuringSearch [
+	"A ByteString that becomes a WideString between two primitive calls of one search (more than 4096 matches, so more than one call) goes on in mode 2"
+
+	| regex subject count |
+	regex := PCRE2 compile: 'a'.
+	subject := String new: 10000 withAll: $a.
+	count := 0.
+	regex matchesIn: subject do: [ :each |
+		count := count + 1.
+		each start = 1 ifTrue: [ subject at: 1 put: (Character value: 955) ] ].
+	self assert: subject isWideString.
+	self assert: count equals: 10000.
+	"the matches found after the promotion are those of the WideString"
+	subject := String new: 10000 withAll: $a.
+	count := 0.
+	regex matchesIn: subject do: [ :each |
+		each start = 1 ifTrue: [ subject at: 9000 put: (Character value: 955) ].
+		count := count + 1 ].
+	self assert: count equals: 9999
+]
+
+{ #category : 'tests' }
 PCRE2MatchTest >> testReentrancy [
 	"A block that searches with the same regex, or with the same pattern through PCRE2RegexCache, does not disturb the outer search"
 

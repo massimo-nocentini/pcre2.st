@@ -43,6 +43,21 @@ PCRE2SubstituteTest >> testErrors [
 		         do: [ :e | e ].
 	self assert: error code equals: -58.
 	self assert: error position equals: 6.
+	"the position is a character index in the template, for a UTF-8 subject too"
+	#( 'abc' 'utf8' ) do: [ :kind |
+		error := [
+		         (PCRE2 compile: '(b)')
+			         copy: (kind = 'abc'
+					          ifTrue: [ 'abc' ]
+					          ifFalse: [ PCRE2Utf8 fromString: 'abc' ])
+			         substituting: (self stringOf: #( 233 233 36 123 57 125 )) ]
+			         on: PCRE2SubstituteError
+			         do: [ :e | e ].
+		self assert: error code equals: -49.
+		self assert: error position equals: 7 ].
+	"a raw ByteArray subject takes a template of bytes"
+	self assert: ((PCRE2 compile: 'b') copy: #[ 97 98 99 ] substituting: (self wide: 'X')) equals: #[ 97 88 99 ].
+	self should: [ (PCRE2 compile: 'b') copy: #[ 97 98 99 ] substituting: (self stringOf: #( 955 )) ] raise: PCRE2ArgumentError.
 	self should: [ (PCRE2 compile: 'a') copy: 'a' substituting: 'x' options: #( #global ) ] raise: PCRE2ArgumentError.
 	self should: [ (PCRE2 compile: 'a') copy: 'a' substituting: 42 ] raise: PCRE2ArgumentError.
 	self should: [ (PCRE2 compile: 'a') copy: 42 substituting: 'x' ] raise: PCRE2SubjectError

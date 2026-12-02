@@ -6,10 +6,11 @@ I am one search of a `PCRE2Regex` in one subject: `primitiveScan` called as many
 Between calls:
 
 - `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked;
+- before each call the width of the subject is looked at again: a ByteString that a block made a WideString (Pharo promotes it in place) goes on in mode 2 from the same place;
 - on the second call the subject is prepared once: a ByteString matched by a 32-bit code (the plugin widened it for the first call) goes on as a WideString; in mode 3 the subject is made read-only (a copy when it is not), and in the UTF modes every call after the first tells the plugin that the subject was validated;
 - `#'not found'` (the plugin freed the code: `PCRE2Primitives primFreeAll`, or another process released the regex) compiles the pattern again and resumes from the same place: no match is delivered twice;
 - in mode 3, a subject with values that are not code points (-27, -28) is matched in mode 2 instead;
-- a negative code signals its `PCRE2Error`, after the matches found before it were delivered.
+- a negative code signals its `PCRE2Error`, after the matches found before it were delivered; the position of a `PCRE2SubstituteError` is a character index in the template, also for a String template that mode 1 encoded to UTF-8.
 
 `substitute:options:` is the same loop over `primitiveSubstitute`: the plugin expands PCRE2's replacement for each match into my destination (a ByteString, a ByteArray, or a WideString for a 32-bit code), which grows when the plugin answers `OVERFLOW`, and the state words carry the operation from one call to the next. A replacement that a ByteString subject's 8-bit code cannot hold (a WideString with a character above 255) selects the 32-bit code, so the subject is widened like a wide pattern's; the answer is a ByteString again when it fits. In a UTF-8 subject the replacement is encoded to UTF-8 and the answer is a ByteArray.
 
@@ -39,7 +40,8 @@ Class {
 		'state',
 		'dest',
 		'replacement',
-		'substituteOptions'
+		'substituteOptions',
+		'templateEncoded'
 	],
 	#category : 'PCRE2-Backends',
 	#package : 'PCRE2',
@@ -76,6 +78,7 @@ PCRE2ScanOperation >> callSubstitute [
 	"One call of primitiveSubstitute: its answer, after a stale handle is compiled again once"
 
 	| answer |
+	self checkWidth.
 	2 timesRepeat: [
 		code isLive ifFalse: [ self takeCode ].
 		answer := PCRE2Primitives
@@ -90,6 +93,16 @@ PCRE2ScanOperation >> callSubstitute [
 		answer isNotFound ifFalse: [ ^ answer signal ].
 		regex invalidate: code ].
 	^ answer signal
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> checkWidth [
+	"A ByteString subject that a block made a WideString between two calls (Pharo's at:put: of a wide character becomes it in place): an 8-bit code cannot read it, so the operation goes on in mode 2 from the same place, the character offsets being the same; a substitution's destination is widened too"
+
+	(code width = 8 and: [ units isString and: [ units isWideString ] ]) ifFalse: [ ^ self ].
+	mode := 2.
+	self takeCode.
+	dest ifNotNil: [ dest := self widen: dest ]
 ]
 
 { #category : 'private' }
@@ -136,7 +149,7 @@ PCRE2ScanOperation >> nextCall: answer [
 
 { #category : 'private' }
 PCRE2ScanOperation >> prepareReplacement: aTemplate [
-	"The replacement the plugin reads: UTF-8 bytes in mode 1, a ByteString for an 8-bit code when it fits, else the 32-bit code is taken"
+	"The replacement the plugin reads: UTF-8 bytes in mode 1, a ByteString for an 8-bit code when it fits, else the 32-bit code is taken (but a raw ByteArray subject stays bytes: a template with a character above 255 signals PCRE2ArgumentError)"
 
 	| source |
 	source := (aTemplate isKindOf: Text)
@@ -144,14 +157,17 @@ PCRE2ScanOperation >> prepareReplacement: aTemplate [
 		          ifFalse: [ aTemplate ].
 	(source isString or: [ source class == ByteArray ]) ifFalse: [
 		^ PCRE2ArgumentError signal: 'a replacement is a String or a ByteArray, not ' , aTemplate printString ].
+	templateEncoded := mode = 1 and: [ source isString ].
 	mode = 1 ifTrue: [
-		^ replacement := source isString
+		^ replacement := templateEncoded
 			                 ifTrue: [ source utf8Encoded ]
 			                 ifFalse: [ source ] ].
 	(code width = 8 and: [ source isString and: [ source isWideString ] ]) ifTrue: [
 		source isOctetString
 			ifTrue: [ source := source asByteString ]
 			ifFalse: [
+				units class == ByteArray ifTrue: [
+					^ PCRE2ArgumentError signal: 'the replacement of a ByteArray subject is bytes: a String of characters up to 255 or a ByteArray, not ' , aTemplate printString ].
 				mode := 2.
 				self takeCode ] ].
 	replacement := source
@@ -179,17 +195,22 @@ PCRE2ScanOperation >> startSubstitution [
 
 { #category : 'private' }
 PCRE2ScanOperation >> signalSubstitution: answer [
-	"Signal the error of PCRE2's code answer to a substitution: the position of a replacement error is in the template"
+	"Signal the error of PCRE2's code answer to a substitution: the position of a replacement error is a character index in the template (the plugin's offset is in the UTF-8 bytes of a String template in mode 1)"
 
-	| error |
+	| error offset |
 	error := PCRE2Error code: answer.
-	(error isKindOf: PCRE2SubstituteError) ifTrue: [ error position: (state at: 7) + 1 ].
+	(error isKindOf: PCRE2SubstituteError) ifTrue: [
+		offset := state at: 7.
+		templateEncoded == true ifTrue: [
+			offset := PCRE2Primitives primUtf8Count: replacement from: 0 to: (offset min: replacement size).
+			offset pcre2Failed ifTrue: [ ^ offset signal ] ].
+		error position: offset + 1 ].
 	^ error signal
 ]
 
 { #category : 'running' }
 PCRE2ScanOperation >> substitute: aTemplate options: optionBits [
-	"Replace the matches with PCRE2's expansion of aTemplate, as optionBits say (the SUBSTITUTE_* bits of primitiveSubstitute, GLOBAL for every match).  Answer the new String (a ByteArray for a ByteArray subject: UTF-8 for a UTF-8 one)"
+	"Replace the matches with PCRE2's expansion of aTemplate, as optionBits say (the SUBSTITUTE_* bits of primitiveSubstitute, GLOBAL for every match).  Answer the new String (a ByteArray for a ByteArray subject: UTF-8 for a UTF-8 one; a raw ByteArray subject takes a template of bytes only)"
 
 	| answer |
 	self prepare.
@@ -235,6 +256,7 @@ PCRE2ScanOperation >> call [
 	"One call of primitiveScan: its answer, after a stale handle is compiled again once"
 
 	| answer |
+	self checkWidth.
 	2 timesRepeat: [
 		code isLive ifFalse: [ self takeCode ].
 		buffer
