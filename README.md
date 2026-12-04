@@ -96,18 +96,18 @@ Compiled codes live in C memory: `release` frees a regex's codes at once, finali
 
 ## Tests
 
-`PCRE2-Tests` has 19 test classes and 184 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
+`PCRE2-Tests` has 19 test classes and 196 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
 
 ```sh
 PCRE2_TESTDATA_DIR=<pcre2-10.49>/testdata sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir> <image>
 PCRE2_EXPECT_PLUGIN=no sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir without the plugin> <image>
 ```
 
-Results on 2026-12-02 (Linux x86_64, the native VM of pharo-vm's branch `pharo-12-pcre2`):
+Results on 2026-12-04 (Linux x86_64, the native VM of pharo-vm's branch `pharo-12-pcre2-decisions`):
 
-- Pharo 12, 13, 14 and 15 with the plugin: 184 runs, 184 passed, in about 6 seconds;
-- with `PHARO_PCRE2_NO_JIT=1` and no test data: 121 passed, 63 skipped (the `#jit` runs and `PCRE2TestdataTest`);
-- without the plugin: 28 passed, 156 skipped ("PCRE2Plugin not available");
+- Pharo 12, 13, 14 and 15 with the plugin and PCRE2's test data: 196 runs, 196 passed, in about 6 seconds (9 to 10 s with the load); the same in the batteries image (Pharo 15);
+- with `PHARO_PCRE2_NO_JIT=1` and no test data: 128 passed, 68 skipped (the `#jit` runs and `PCRE2TestdataTest`);
+- without the plugin: 28 passed, 168 skipped ("PCRE2Plugin not available");
 - `PCRE2TestdataTest` with PCRE2's own test data, in each engine: `testoutput1` (1379 blocks, 111 skipped for their modifiers or directives) 2474 subjects in mode 0 and 2474 in mode 2, no difference; `testoutput4` 1288 subjects of its UTF blocks in mode 3 (UTF-32) and 1288 in mode 1 (UTF-8), no difference, 1355 in mode 2 with 171 allowed differences (161 caseless matches above 127, which in a mode that is not UTF need UCP, the default of `PCRE2Options`, and then give pcre2test's answer; 7 group names that are not ASCII; 3 `\N{U+...}`), and the 77 subjects of its other blocks in mode 0, no difference;
 - `PCRE2RxDifferentialTest`: 30 patterns on 100 random ASCII subjects, the same ranges as Pharo's Rx.
 
