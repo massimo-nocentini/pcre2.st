@@ -1,7 +1,7 @@
 "
 I am the limits of a search, as PCRE2's match context, plus the time slices of the plugin and a timeout of my own. A nil limit is the plugin's default (`PCRE2 pluginInfo at: #defaults`).
 
-- `matchLimit:` the calls of PCRE2's internal match function per start position (default 10,000,000);
+- `matchLimit:` the calls of PCRE2's internal match function per start position (default 10,000,000). With the JIT it also sizes the windows of a search (at most `matchLimit // 1000` start positions each, docs/PCRE2.md), so a small limit makes them small and slow: over 64 MiB without a match, 61 ms with 100,000 (`strict`), 0.59 s with 10,000 and 5.5 s with 1,000, against 5 to 7 ms with the default; keep it at 100,000 or more and bound the time with `timeout:` instead;
 - `depthLimit:` the backtracking depth (the JIT ignores it);
 - `heapLimit:` in KiB, the heap PCRE2's interpreter may use for backtracking (default 256 MiB natively, 16 MiB on WebAssembly);
 - `jitStackLimit:` in KiB, the largest JIT stack (default 8 MiB);
