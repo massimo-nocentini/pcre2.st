@@ -71,3 +71,10 @@ PCRE2Utf8Index >> setBytes: aByteArray [
 	characters := 0.
 	scanned := 0
 ]
+
+{ #category : 'copying' }
+PCRE2Utf8Index >> veryDeepInner: deepCopier [
+	"A very deep copy shares the read-only bytes of the PCRE2Utf8 (as its veryDeepInner: does), whichever of the two the copier meets first; my other instance variables are SmallIntegers"
+
+	deepCopier references at: bytes ifAbsentPut: [ bytes ]
+]

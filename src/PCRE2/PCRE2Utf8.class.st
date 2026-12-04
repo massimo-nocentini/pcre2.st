@@ -1,9 +1,9 @@
 "
 I am a UTF-8 subject: a ByteArray that PCRE2 matches in mode 1 (its 8-bit library in UTF mode), with UTF-8 semantics: `.` is one character, `\x{20ac}` and `\p{Greek}` work, and PCRE2 checks the bytes (an invalid sequence signals `PCRE2UtfError` with the position of its byte, unless the regex says `invalidUtf: #skip`).
 
-`PCRE2Utf8 on: aByteArray` and `aByteArray pcre2Utf8` make me; `PCRE2Utf8 fromString: aString` encodes a String first. I always keep a private read-only copy of the bytes, made once (`on:` copies a read-only ByteArray too; `fromString:` keeps its own new encoding), that no other object references: `bytes` answers a new copy, and my matches and searches keep me, not my bytes. So nothing can change the bytes that the plugin checked on the first call of a search, and the next calls tell it to skip the check (the validated flag of `primitiveScan`: a find-all of `\w+` over 16 MiB of UTF-8 takes 0.123 s so, 4.07 s when every call of 4,096 matches checks the bytes again).
+`PCRE2Utf8 on: aByteArray` and `aByteArray pcre2Utf8` make me; `PCRE2Utf8 fromString: aString` encodes a String first. I always keep a private read-only copy of the bytes, made once (`on:` copies a read-only ByteArray too; `fromString:` keeps its own new encoding), which no object outside PCRE2 references: `bytes` answers a new copy, the substrings of my matches are copies, and my matches keep me as their subject. Inside PCRE2 the same read-only bytes are what a search hands to the plugin (the private sends `pcre2Units`, `PCRE2Regex>>#subjectUnits:` and `PCRE2Match>>#units`), and the `PCRE2Utf8Index` of a search's matches (`PCRE2Match>>#utf8Index`) keeps them to count characters; none of these answers them to other code or writes them. `copy` and `veryDeepCopy` share them (they are read-only), and a copy that Fuel materializes, or that my `storeString` makes, keeps its own private read-only copy. So nothing but a misuse can change the bytes that the plugin checked on the first call of a search, and the next calls tell it to skip the check (the validated flag of `primitiveScan`: a find-all of `\w+` over 16 MiB of UTF-8 takes 0.123 s so, 4.07 s when every call of 4,096 matches checks the bytes again).
 
-The flag is a promise that the plugin cannot verify: bytes that were not checked, or changed since, make PCRE2 read outside the subject and its Unicode tables and can crash the VM. Making my bytes writable by reflection (`instVarNamed:`, the private `pcre2Units`) and changing them, or passing the flag in a direct call of `PCRE2Primitives`, is such a misuse, as is any wrong primitive call.
+The flag is a promise that the plugin cannot verify: bytes that were not checked, or changed since, make PCRE2 read outside the subject and its Unicode tables and can crash the VM. Making my bytes writable (`beWritableObject` on what the private sends above or `instVarNamed:` answer) and changing them, or passing the flag in a direct call of `PCRE2Primitives`, is such a misuse, as is any wrong primitive call (the plugin honours the flag only for a read-only subject, so the bytes must also be made read-only again before the next call).
 
 With `invalidUtf: #skip` a byte that does not start a valid sequence is one character, which `string` decodes as U+FFFD: the character intervals and `firstMatchIn:startingAt:` count it, so they index `string`.
 
@@ -132,6 +132,32 @@ PCRE2Utf8 >> setBytes: aByteArray [
 
 	bytes := aByteArray.
 	bytes beReadOnlyObject
+]
+
+{ #category : 'copying' }
+PCRE2Utf8 >> veryDeepInner: deepCopier [
+	"A very deep copy shares my private read-only bytes, as copy does (a deep copy of them would be writable, and each search of it would have the plugin check them again on every call); so does a PCRE2Utf8Index of my matches copied in the same graph (its veryDeepInner:)"
+
+	deepCopier references at: bytes ifAbsentPut: [ bytes ]
+]
+
+{ #category : 'serialization' }
+PCRE2Utf8 >> fuelAfterMaterialization [
+	"Fuel materializes my bytes as a new writable ByteArray, referenced only by the materialized graph: make it read-only again, so that my searches skip the UTF check from their second call"
+
+	bytes beReadOnlyObject
+]
+
+{ #category : 'printing' }
+PCRE2Utf8 >> storeOn: aStream [
+	"(PCRE2Utf8 on: #[...]): the evaluation makes its own private read-only copy of the literal bytes"
+
+	aStream
+		nextPutAll: '(';
+		nextPutAll: self class name;
+		nextPutAll: ' on: ';
+		store: bytes;
+		nextPut: $)
 ]
 
 { #category : 'accessing' }

@@ -252,7 +252,7 @@ PCRE2Match >> subject [
 
 { #category : 'private' }
 PCRE2Match >> units [
-	"What my offsets index: the private bytes of a PCRE2Utf8 subject (never answered: substrings are copies), else my subject"
+	"What my offsets index: the private read-only bytes of a PCRE2Utf8 subject (for PCRE2 only: never keep them where other code can reach them, never make them writable; the substrings are copies), else my subject"
 
 	^ index
 		  ifNil: [ subject ]

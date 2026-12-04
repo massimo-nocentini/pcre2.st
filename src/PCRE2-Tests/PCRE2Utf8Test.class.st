@@ -10,6 +10,40 @@ Class {
 }
 
 { #category : 'tests' }
+PCRE2Utf8Test >> testCopiesKeepTheBytesPrivate [
+	"copy and veryDeepCopy share the private read-only bytes; Fuel and storeString make a new private read-only copy: in every case the copy's searches can skip the UTF check (the validated flag needs a read-only subject)"
+
+	| subject copy match fuel serializer materializer |
+	subject := PCRE2Utf8 fromString: 'h' , (self stringOf: #( 16rE9 )) , 'llo w' , (self stringOf: #( 16r3BB )) , 'rld'.
+	copy := subject copy.
+	self assert: copy pcre2Units identicalTo: subject pcre2Units.
+	copy := subject veryDeepCopy.
+	self deny: copy identicalTo: subject.
+	self assert: copy pcre2Units identicalTo: subject pcre2Units.
+	self assert: copy equals: subject.
+	"storeString"
+	copy := Smalltalk compiler evaluate: subject storeString.
+	self assert: copy class identicalTo: PCRE2Utf8.
+	self assert: copy equals: subject.
+	self assert: copy pcre2Units isReadOnlyObject.
+	"Fuel"
+	serializer := Smalltalk globals at: #FLSerializer ifAbsent: [ nil ].
+	materializer := Smalltalk globals at: #FLMaterializer ifAbsent: [ nil ].
+	(serializer notNil and: [ materializer notNil ]) ifTrue: [
+		fuel := materializer materializeFromByteArray: (serializer serializeToByteArray: subject).
+		self deny: fuel pcre2Units identicalTo: subject pcre2Units.
+		self assert: fuel equals: subject.
+		self assert: fuel pcre2Units isReadOnlyObject ].
+	self requirePlugin.
+	"a very deep copy of a graph with the index of a match: the index shares the same bytes"
+	match := (PCRE2 compile: '\w+') firstMatchIn: subject.
+	copy := { subject. match utf8Index } veryDeepCopy.
+	self assert: copy first pcre2Units identicalTo: subject pcre2Units.
+	self deny: copy second identicalTo: match utf8Index.
+	self assert: (copy second instVarNamed: 'bytes') identicalTo: subject pcre2Units
+]
+
+{ #category : 'tests' }
 PCRE2Utf8Test >> testInvalidUtf8 [
 	| subject error regex |
 	self requirePlugin.
