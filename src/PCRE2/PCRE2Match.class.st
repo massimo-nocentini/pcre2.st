@@ -7,7 +7,7 @@ I am one match of a `PCRE2Regex` in a subject: the `offsets` the plugin answered
 
 Substrings are copied from the subject with `copyFrom:to:`, so a Symbol subject answers Strings.
 
-A match in a `PCRE2Utf8` subject has offsets in bytes: `byteInterval` and `byteIntervalAt:` are exact, `interval`, `start`, `stop` and the other intervals count characters (through the `PCRE2Utf8Index` of its search), `string` and `at:` answer decoded Strings and `byteString` the bytes. In every other subject one unit is one character, and `byteInterval` equals `interval`.
+A match in a `PCRE2Utf8` subject has offsets in bytes: `byteInterval` and `byteIntervalAt:` are exact, `interval`, `start`, `stop` and the other intervals count characters (through the `PCRE2Utf8Index` of its search), `string` and `at:` answer decoded Strings and `byteString` the bytes (a copy), and `subject` is the `PCRE2Utf8`. In every other subject one unit is one character, and `byteInterval` equals `interval`.
 "
 Class {
 	#name : 'PCRE2Match',
@@ -30,7 +30,7 @@ PCRE2Match class >> subject: aSubject regex: aRegex offsets: aWordArray [
 
 { #category : 'instance creation' }
 PCRE2Match class >> subject: aSubject regex: aRegex offsets: aWordArray index: aPCRE2Utf8Index [
-	"A match in UTF-8 bytes (aSubject, a ByteArray), whose character intervals aPCRE2Utf8Index counts"
+	"A match in a UTF-8 subject (aSubject, a PCRE2Utf8), whose character intervals aPCRE2Utf8Index counts"
 
 	^ self new
 		  setSubject: aSubject regex: aRegex offsets: aWordArray;
@@ -69,7 +69,7 @@ PCRE2Match >> byteString [
 
 	| start |
 	start := offsets at: 1.
-	^ subject copyFrom: start + 1 to: (offsets at: 2)
+	^ self units copyFrom: start + 1 to: (offsets at: 2)
 ]
 
 { #category : 'private' }
@@ -230,7 +230,7 @@ PCRE2Match >> stringAt: group [
 	| start units |
 	start := offsets at: group * 2 + 1.
 	start = 16rFFFFFFFF ifTrue: [ ^ nil ].
-	units := subject copyFrom: start + 1 to: (offsets at: group * 2 + 2).
+	units := self units copyFrom: start + 1 to: (offsets at: group * 2 + 2).
 	^ index
 		  ifNil: [ units ]
 		  ifNotNil: [ PCRE2Utf8 decode: units ]
@@ -245,5 +245,16 @@ PCRE2Match >> utf8Index [
 
 { #category : 'accessing' }
 PCRE2Match >> subject [
+	"The subject searched: the string of a Text, the PCRE2Utf8 of a UTF-8 search, else the subject itself"
+
 	^ subject
+]
+
+{ #category : 'private' }
+PCRE2Match >> units [
+	"What my offsets index: the private bytes of a PCRE2Utf8 subject (never answered: substrings are copies), else my subject"
+
+	^ index
+		  ifNil: [ subject ]
+		  ifNotNil: [ subject pcre2Units ]
 ]

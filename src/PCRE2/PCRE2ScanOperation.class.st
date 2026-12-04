@@ -7,7 +7,8 @@ Between calls:
 
 - `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked;
 - before each call the width of the subject is looked at again: a ByteString that a block made a WideString (Pharo promotes it in place) goes on in mode 2 from the same place;
-- on the second call the subject is prepared once: a ByteString matched by a 32-bit code (the plugin widened it for the first call) goes on as a WideString; in mode 3 the subject is made read-only (a copy when it is not), and in the UTF modes every call after the first tells the plugin that the subject was validated;
+- on the second call the subject is prepared once: a ByteString matched by a 32-bit code (the plugin widened it for the first call) goes on as a WideString, and in mode 3 the subject goes on as a private read-only copy (always: the owner of a read-only WideString can make it writable again);
+- a UTF call tells the plugin that the subject was validated (so that it skips PCRE2's check) only when the call before it checked the same private bytes, which no other object references: the bytes of a `PCRE2Utf8` (private from its creation: from the second call on), or mode 3's copy (from the call after the one that checked it, the third);
 - `#'not found'` (the plugin freed the code: `PCRE2Primitives primFreeAll`, or another process released the regex) compiles the pattern again and resumes from the same place: no match is delivered twice;
 - in mode 3, a subject with values that are not code points (-27, -28) is matched in mode 2 instead;
 - a negative code signals its `PCRE2Error`, after the matches found before it were delivered; the position of a `PCRE2SubstituteError` is a character index in the template, also for a String template that mode 1 encoded to UTF-8.
@@ -41,7 +42,9 @@ Class {
 		'dest',
 		'replacement',
 		'substituteOptions',
-		'templateEncoded'
+		'templateEncoded',
+		'ownUnits',
+		'checkedUnits'
 	],
 	#category : 'PCRE2-Backends',
 	#package : 'PCRE2',
@@ -89,10 +92,19 @@ PCRE2ScanOperation >> callSubstitute [
 			          limits: limits
 			          into: dest
 			          state: state.
-		answer pcre2Failed ifFalse: [ ^ answer ].
+		answer pcre2Failed ifFalse: [
+			self checked.
+			^ answer ].
 		answer isNotFound ifFalse: [ ^ answer signal ].
 		regex invalidate: code ].
 	^ answer signal
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> checked [
+	"After a call that answered: the plugin checked the UTF of units, which the next call may skip when they are private bytes that no other object can change"
+
+	ownUnits == true ifTrue: [ checkedUnits := units ]
 ]
 
 { #category : 'private' }
@@ -142,7 +154,7 @@ PCRE2ScanOperation >> nextCall: answer [
 	"Between two calls: prepare the subject once, tell the plugin a UTF subject is validated, check the timeout, and let other processes run after a time slice"
 
 	calls = 1 ifTrue: [ self prepareSecondCall ].
-	code isUtf ifTrue: [ limits at: 6 put: ((limits at: 6) bitOr: 4) ].
+	code isUtf ifTrue: [ self validated: units == checkedUnits ].
 	self checkTimeout.
 	answer = 2 ifTrue: [ Processor yield ]
 ]
@@ -270,7 +282,9 @@ PCRE2ScanOperation >> call [
 			          limits: limits
 			          max: max
 			          into: buffer.
-		answer pcre2Failed ifFalse: [ ^ answer ].
+		answer pcre2Failed ifFalse: [
+			self checked.
+			^ answer ].
 		answer isNotFound ifFalse: [ ^ answer signal ].
 		regex invalidate: code ].
 	^ answer signal
@@ -322,8 +336,10 @@ PCRE2ScanOperation >> fallsBack: answer [
 	((answer = -27 or: [ answer = -28 ]) and: [ mode = 3 ]) ifFalse: [ ^ false ].
 	mode := 2.
 	units := regex subjectUnits: subject.
+	ownUnits := false.
+	checkedUnits := nil.
 	self takeCode.
-	limits at: 6 put: ((limits at: 6) bitClear: 4).
+	self validated: false.
 	^ true
 ]
 
@@ -335,7 +351,7 @@ PCRE2ScanOperation >> matchFor: offsets [
 		  ifNil: [ PCRE2Match subject: (regex subjectUnits: subject) regex: regex offsets: offsets ]
 		  ifNotNil: [ :utf8 |
 			  PCRE2Match
-				  subject: utf8 bytes
+				  subject: subject
 				  regex: regex
 				  offsets: offsets
 				  index: utf8 ]
@@ -362,6 +378,7 @@ PCRE2ScanOperation >> prepare [
 				^ PCRE2ArgumentError signal: 'the index ' , (next + 1) printString , ' is outside the subject (1 to ' , (units size + 1) printString , ')' ] ].
 	context := regex matchContext ifNil: [ PCRE2 defaultMatchContext ].
 	limits := context limitsWords.
+	ownUnits := mode = 1.
 	self takeCode.
 	startTime := Time millisecondClockValue.
 	calls := 0
@@ -369,10 +386,13 @@ PCRE2ScanOperation >> prepare [
 
 { #category : 'private' }
 PCRE2ScanOperation >> prepareSecondCall [
-	"Once, before the second call: a ByteString matched by a 32-bit code goes on as a WideString (the plugin widened it for the first call only); in mode 3 the subject is made read-only, so that the plugin may skip its UTF check"
+	"Once, before the second call: a ByteString matched by a 32-bit code goes on as a WideString (the plugin widened it for the first call only); in mode 3 the subject goes on as a private read-only copy, so that the plugin may skip its UTF check from the call after the next one (the next one checks the copy)"
 
 	(code width = 32 and: [ (units isString and: [ units isWideString ]) not ]) ifTrue: [ units := self widen: units ].
-	(mode = 3 and: [ units isReadOnlyObject not ]) ifTrue: [ units := units copy beReadOnlyObject; yourself ]
+	mode = 3 ifTrue: [
+		units := units copy.
+		units beReadOnlyObject.
+		ownUnits := true ]
 ]
 
 { #category : 'private' }
@@ -428,6 +448,15 @@ PCRE2ScanOperation >> units [
 	"What the plugin reads now: the subject, its string, or its wide copy"
 
 	^ units
+]
+
+{ #category : 'private' }
+PCRE2ScanOperation >> validated: aBoolean [
+	"Set or clear the validated flag of the limits (bit 2 of their [5]): set only for private bytes that the call before checked"
+
+	limits at: 6 put: (aBoolean
+			 ifTrue: [ (limits at: 6) bitOr: 4 ]
+			 ifFalse: [ (limits at: 6) bitClear: 4 ])
 ]
 
 { #category : 'private' }

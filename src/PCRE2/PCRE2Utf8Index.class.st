@@ -24,11 +24,6 @@ PCRE2Utf8Index class >> on: aByteArray [
 	^ self new setBytes: aByteArray
 ]
 
-{ #category : 'accessing' }
-PCRE2Utf8Index >> bytes [
-	^ bytes
-]
-
 { #category : 'converting' }
 PCRE2Utf8Index >> charactersBefore: anOffset [
 	"The number of characters in the bytes before the 0-based byte offset anOffset: counted from the last offset, forward or backward, or from the start when that is nearer"

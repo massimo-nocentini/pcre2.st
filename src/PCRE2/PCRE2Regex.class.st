@@ -537,10 +537,10 @@ PCRE2Regex >> translation: anObject into: units utf8: aBoolean [
 
 { #category : 'private' }
 PCRE2Regex >> subjectUnits: aSubject [
-	"What the plugin reads of aSubject: the string of a Text, the bytes of a PCRE2Utf8, else aSubject itself"
+	"What the plugin reads of aSubject: the string of a Text, the private bytes of a PCRE2Utf8, else aSubject itself"
 
 	(aSubject isKindOf: Text) ifTrue: [ ^ aSubject string ].
-	aSubject class == PCRE2Utf8 ifTrue: [ ^ aSubject bytes ].
+	aSubject class == PCRE2Utf8 ifTrue: [ ^ aSubject pcre2Units ].
 	^ aSubject
 ]
 

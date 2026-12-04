@@ -1,5 +1,5 @@
 "
-I test UTF-8 subjects (`PCRE2Utf8`, mode 1): the wrapper and its read-only bytes, UTF-8 semantics, byte and character intervals, decoded strings, start indices in characters, invalid UTF-8 (an error with the byte position, or skipped with `invalidUtf: #skip`), and that a walk over every match of a large subject, with its groups, stays linear; with `#skip` the character intervals index the decoded String.
+I test UTF-8 subjects (`PCRE2Utf8`, mode 1): the wrapper and its private read-only bytes (a caller that changes its own ByteArray, even between two calls of a search, changes nothing; mode 3's copy likewise), UTF-8 semantics, byte and character intervals, decoded strings, start indices in characters, invalid UTF-8 (an error with the byte position, or skipped with `invalidUtf: #skip`), and that a walk over every match of a large subject, with its groups, stays linear; with `#skip` the character intervals index the decoded String.
 "
 Class {
 	#name : 'PCRE2Utf8Test',
@@ -156,18 +156,100 @@ PCRE2Utf8Test >> testStartingAt [
 ]
 
 { #category : 'tests' }
+PCRE2Utf8Test >> testCallerChangesItsBytesDuringASearch [
+	"The validated flag (smalltalk-7, c-engine-3): the second and later calls of a search skip PCRE2's UTF check, so the bytes they read must be those the first call checked.  A caller that toggles its own read-only ByteArray between two calls (beWritableObject, a write, beReadOnlyObject) changes nothing of the search: before the fix the second call read 3 bytes past the end of the subject (PCRE2MatchError 'bad offset value')"
+
+	| bytes subject count matches |
+	self requirePlugin.
+	bytes := ((String new: 6000 withAll: $a) , 'zzzz') utf8Encoded.
+	bytes beReadOnlyObject.
+	subject := PCRE2Utf8 on: bytes.
+	count := 0.
+	(PCRE2 compile: '.') matchesIn: subject do: [ :each |
+		count := count + 1.
+		count = 1 ifTrue: [
+			bytes beWritableObject.
+			bytes at: bytes size put: 16rF4.
+			bytes beReadOnlyObject ] ].
+	self assert: count equals: 6004.
+	self assert: (bytes at: bytes size) equals: 16rF4.
+	self assert: (subject pcre2Units at: bytes size) equals: $z asInteger.
+	"the same bytes in a new subject: invalid UTF-8"
+	self should: [ (PCRE2 compile: '.') countIn: bytes pcre2Utf8 ] raise: PCRE2UtfError.
+	"what bytes answers is a copy: changing it changes nothing either"
+	bytes := subject bytes.
+	bytes at: bytes size put: 16rF4.
+	self assert: ((PCRE2 compile: '.') countIn: subject) equals: 6004.
+	"the matches keep the PCRE2Utf8, not its bytes"
+	matches := (PCRE2 compile: 'z+') matchesIn: subject.
+	self assert: matches first subject identicalTo: subject.
+	self assert: matches first byteString equals: 'zzzz' asByteArray.
+	self deny: matches first byteString isReadOnlyObject
+]
+
+{ #category : 'tests' }
+PCRE2Utf8Test >> testModeThreeCopiesTheSubject [
+	"Mode 3 (utf32: true) checks a WideString subject on the first call, then goes on with a private read-only copy, which the second call checks again: only the calls after that one skip PCRE2's check.  A caller that toggles its own read-only WideString after the first call and puts a surrogate in it makes the second call see the surrogate in the copy, and the search goes on in mode 2 (before the fix the read-only subject was kept, validated, and matched without a check)"
+
+	| subject regex operation count |
+	self requirePlugin.
+	subject := (self stringOf: #( 16r3BB )) , (String new: 6000 withAll: $a).
+	self assert: subject isWideString.
+	subject beReadOnlyObject.
+	regex := PCRE2 compile: '.' options: (PCRE2Options new
+			          utf32: true;
+			          yourself).
+	operation := regex
+		             operationOn: subject
+		             variant: #search
+		             from: 1
+		             max: nil.
+	count := 0.
+	operation collect: [ :each | each ] do: [ :each |
+		count := count + 1.
+		count = 1 ifTrue: [
+			subject beWritableObject.
+			subject at: subject size put: (Character value: 16rD800).
+			subject beReadOnlyObject ] ].
+	self assert: operation mode equals: 2.
+	self assert: count equals: 6001.
+	"a read-only subject left alone is copied once and validated from the third call on"
+	subject := (self stringOf: #( 16r3BB )) , (String new: 12000 withAll: $a).
+	subject beReadOnlyObject.
+	operation := regex
+		             operationOn: subject
+		             variant: #search
+		             from: 1
+		             max: nil.
+	count := 0.
+	operation collect: [ :each | each ] do: [ :each | count := count + 1 ].
+	self assert: operation mode equals: 3.
+	self assert: count equals: 12001.
+	self deny: operation units identicalTo: subject.
+	self assert: operation units isReadOnlyObject
+]
+
+{ #category : 'tests' }
 PCRE2Utf8Test >> testWrapper [
 	| bytes subject |
 	bytes := #[ 97 98 ] copy.
 	subject := PCRE2Utf8 on: bytes.
 	self deny: subject bytes identicalTo: bytes.
-	self assert: subject bytes isReadOnlyObject.
+	self deny: subject pcre2Units identicalTo: bytes.
+	self assert: subject pcre2Units isReadOnlyObject.
 	self deny: bytes isReadOnlyObject.
 	self assert: subject bytes equals: bytes.
+	"bytes answers a new copy each time, never the private bytes"
+	self deny: subject bytes identicalTo: subject bytes.
+	self deny: subject bytes identicalTo: subject pcre2Units.
+	"a read-only ByteArray is copied too: its owner can make it writable again"
 	bytes beReadOnlyObject.
-	self assert: (PCRE2Utf8 on: bytes) bytes identicalTo: bytes.
-	self assert: bytes pcre2Utf8 bytes identicalTo: bytes.
+	self deny: (PCRE2Utf8 on: bytes) pcre2Units identicalTo: bytes.
+	self deny: bytes pcre2Utf8 pcre2Units identicalTo: bytes.
+	self assert: (PCRE2Utf8 on: bytes) pcre2Units isReadOnlyObject.
 	self assert: bytes pcre2Utf8 equals: subject.
+	self assert: (PCRE2Utf8 fromString: 'ab') pcre2Units isReadOnlyObject.
+	self assert: (PCRE2Utf8 fromString: 'ab') equals: subject.
 	self assert: bytes pcre2Utf8 pcre2SubjectMode equals: 1.
 	self assert: (PCRE2Utf8 fromString: (self stringOf: #( 16r3BB ))) bytes equals: #[ 16rCE 16rBB ].
 	self assert: (PCRE2Utf8 fromString: (self stringOf: #( 16r3BB ))) string equals: (self stringOf: #( 16r3BB )).

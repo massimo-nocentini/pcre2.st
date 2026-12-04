@@ -9,7 +9,7 @@ ByteArray >> pcre2SubjectMode [
 
 { #category : '*PCRE2' }
 ByteArray >> pcre2Utf8 [
-	"Me as a UTF-8 subject (PCRE2Utf8): myself when I am read-only, else a read-only copy"
+	"Me as a UTF-8 subject (PCRE2Utf8), which keeps a private read-only copy of my bytes"
 
 	^ PCRE2Utf8 on: self
 ]

@@ -1,7 +1,9 @@
 "
 I am a UTF-8 subject: a ByteArray that PCRE2 matches in mode 1 (its 8-bit library in UTF mode), with UTF-8 semantics: `.` is one character, `\x{20ac}` and `\p{Greek}` work, and PCRE2 checks the bytes (an invalid sequence signals `PCRE2UtfError` with the position of its byte, unless the regex says `invalidUtf: #skip`).
 
-`PCRE2Utf8 on: aByteArray` and `aByteArray pcre2Utf8` make me; `PCRE2Utf8 fromString: aString` encodes a String first. I keep `aByteArray` itself when it is read-only, else a read-only copy made once: the plugin then knows that the bytes it checked on the first call of a search cannot change, and skips the check on the next calls (send `beReadOnlyObject` to the ByteArray first to avoid the copy).
+`PCRE2Utf8 on: aByteArray` and `aByteArray pcre2Utf8` make me; `PCRE2Utf8 fromString: aString` encodes a String first. I always keep a private read-only copy of the bytes, made once (`on:` copies a read-only ByteArray too; `fromString:` keeps its own new encoding), that no other object references: `bytes` answers a new copy, and my matches and searches keep me, not my bytes. So nothing can change the bytes that the plugin checked on the first call of a search, and the next calls tell it to skip the check (the validated flag of `primitiveScan`: a find-all of `\w+` over 16 MiB of UTF-8 takes 0.123 s so, 4.07 s when every call of 4,096 matches checks the bytes again).
+
+The flag is a promise that the plugin cannot verify: bytes that were not checked, or changed since, make PCRE2 read outside the subject and its Unicode tables and can crash the VM. Making my bytes writable by reflection (`instVarNamed:`, the private `pcre2Units`) and changing them, or passing the flag in a direct call of `PCRE2Primitives`, is such a misuse, as is any wrong primitive call.
 
 With `invalidUtf: #skip` a byte that does not start a valid sequence is one character, which `string` decodes as U+FFFD: the character intervals and `firstMatchIn:startingAt:` count it, so they index `string`.
 
@@ -73,39 +75,39 @@ PCRE2Utf8 class >> fromString: aString [
 	"A UTF-8 subject of aString encoded"
 
 	aString isString ifFalse: [ ^ PCRE2ArgumentError signal: 'not a String: ' , aString printString ].
-	^ self on: (aString utf8Encoded
-			   beReadOnlyObject;
-			   yourself)
+	^ self new setBytes: aString utf8Encoded
 ]
 
 { #category : 'instance creation' }
 PCRE2Utf8 class >> on: aByteArray [
-	"A UTF-8 subject of the bytes of aByteArray: aByteArray itself when it is read-only, else a read-only copy"
+	"A UTF-8 subject of the bytes of aByteArray, of which I keep a private read-only copy (also when aByteArray is read-only: its owner could make it writable again)"
 
 	aByteArray class == ByteArray ifFalse: [ ^ PCRE2ArgumentError signal: 'a UTF-8 subject is a ByteArray, not ' , aByteArray printString ].
-	^ self new setBytes: (aByteArray isReadOnlyObject
-			   ifTrue: [ aByteArray ]
-			   ifFalse: [
-				   aByteArray copy
-					   beReadOnlyObject;
-					   yourself ])
+	^ self new setBytes: aByteArray copy
 ]
 
 { #category : 'comparing' }
 PCRE2Utf8 >> = anObject [
-	^ self class == anObject class and: [ bytes = anObject bytes ]
+	^ self class == anObject class and: [ bytes = anObject pcre2Units ]
 ]
 
 { #category : 'accessing' }
 PCRE2Utf8 >> bytes [
-	"The read-only ByteArray of my UTF-8 bytes"
+	"A copy of my UTF-8 bytes, a new ByteArray each time: my own stay private (see the class comment)"
 
-	^ bytes
+	^ bytes copy
 ]
 
 { #category : 'comparing' }
 PCRE2Utf8 >> hash [
 	^ bytes hash
+]
+
+{ #category : 'private' }
+PCRE2Utf8 >> pcre2Units [
+	"My private read-only bytes, which the plugin reads (PCRE2Regex>>#subjectUnits:): never keep them where other code can reach them, never make them writable"
+
+	^ bytes
 ]
 
 { #category : 'accessing' }
@@ -126,7 +128,10 @@ PCRE2Utf8 >> printOn: aStream [
 
 { #category : 'initialization' }
 PCRE2Utf8 >> setBytes: aByteArray [
-	bytes := aByteArray
+	"aByteArray is a new ByteArray that no other object references: it becomes my private read-only bytes"
+
+	bytes := aByteArray.
+	bytes beReadOnlyObject
 ]
 
 { #category : 'accessing' }
