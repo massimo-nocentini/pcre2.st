@@ -5,7 +5,7 @@ I am one search of a `PCRE2Regex` in one subject: `primitiveScan` called as many
 
 Between calls:
 
-- `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked;
+- `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked against the time `spent` in the plugin: the sum of the microseconds each scan call measured (its header [7]) or that each substitute call took, never the time of the blocks or of other processes between the calls;
 - before each call the width of the subject is looked at again: a ByteString that a block made a WideString (Pharo promotes it in place) goes on in mode 2 from the same place;
 - on the second call the subject is prepared once: a ByteString matched by a 32-bit code (the plugin widened it for the first call) goes on as a WideString, and in mode 3 the subject goes on as a private read-only copy (always: the owner of a read-only WideString can make it writable again);
 - a UTF call tells the plugin that the subject was validated (so that it skips PCRE2's check) only when the call before it checked the same private bytes, which no other object references: the bytes of a `PCRE2Utf8` (private from its creation: from the second call on), or mode 3's copy (from the call after the one that checked it, the third);
@@ -36,7 +36,7 @@ Class {
 		'buffer',
 		'calls',
 		'context',
-		'startTime',
+		'spent',
 		'index',
 		'state',
 		'dest',
@@ -80,10 +80,11 @@ PCRE2ScanOperation >> byteOffsetOf: characters [
 PCRE2ScanOperation >> callSubstitute [
 	"One call of primitiveSubstitute: its answer, after a stale handle is compiled again once"
 
-	| answer |
+	| answer start |
 	self checkWidth.
 	2 timesRepeat: [
 		code isLive ifFalse: [ self takeCode ].
+		start := Time microsecondClockValue.
 		answer := PCRE2Primitives
 			          primSubstitute: code handle
 			          subject: units
@@ -92,6 +93,8 @@ PCRE2ScanOperation >> callSubstitute [
 			          limits: limits
 			          into: dest
 			          state: state.
+		"the state has no elapsed time: the call is timed here (no process switch can happen inside a primitive)"
+		spent := spent + (Time microsecondClockValue - start).
 		answer pcre2Failed ifFalse: [
 			self checked.
 			^ answer ].
@@ -119,11 +122,11 @@ PCRE2ScanOperation >> checkWidth [
 
 { #category : 'private' }
 PCRE2ScanOperation >> checkTimeout [
-	"Signal PCRE2MatchTimeout when the operation has run longer than the timeout of its match context"
+	"Signal PCRE2MatchTimeout when the operation has spent longer than the timeout of its match context in the plugin (the blocks and the other processes that ran between the calls do not count)"
 
 	context timeout ifNotNil: [ :timeout |
 		| elapsed |
-		elapsed := (Time millisecondClockValue - startTime) milliSeconds.
+		elapsed := self spent.
 		elapsed > timeout ifTrue: [ ^ PCRE2MatchTimeout signalElapsed: elapsed ] ]
 ]
 
@@ -257,6 +260,13 @@ PCRE2ScanOperation >> substitution [
 ]
 
 { #category : 'accessing' }
+PCRE2ScanOperation >> spent [
+	"The Duration the operation has spent in the plugin so far: the sum of its calls (microseconds)"
+
+	^ Duration seconds: spent // 1000000 nanoSeconds: spent \\ 1000000 * 1000
+]
+
+{ #category : 'accessing' }
 PCRE2ScanOperation >> state [
 	"The state words of a substitution"
 
@@ -283,6 +293,7 @@ PCRE2ScanOperation >> call [
 			          max: max
 			          into: buffer.
 		answer pcre2Failed ifFalse: [
+			spent := spent + (buffer at: 8).
 			self checked.
 			^ answer ].
 		answer isNotFound ifFalse: [ ^ answer signal ].
@@ -380,7 +391,7 @@ PCRE2ScanOperation >> prepare [
 	limits := context limitsWords.
 	ownUnits := mode = 1.
 	self takeCode.
-	startTime := Time millisecondClockValue.
+	spent := 0.
 	calls := 0
 ]
 

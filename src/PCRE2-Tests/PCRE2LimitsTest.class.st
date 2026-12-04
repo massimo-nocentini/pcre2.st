@@ -1,5 +1,5 @@
 "
-I test the limits of a search (ReDoS): the match limit of `PCRE2MatchContext strict`, the heap limit, the timeout checked between time slices, other processes running during a long search, two processes searching with the same regex at once, and which regexes are cut into windows.
+I test the limits of a search (ReDoS): the match limit of `PCRE2MatchContext strict`, the heap limit, the timeout checked between time slices (the time spent in the plugin only, not in the blocks), other processes running during a long search, two processes searching with the same regex at once, and which regexes are cut into windows.
 
 The long search is `(?m)(\w+\s?)*$` over lines of `a` and a `#`: it tries every start position of a line at length (a catastrophic backtrack) and matches once at its end, so it takes many time slices with the JIT and with the interpreter.
 "
@@ -124,6 +124,48 @@ PCRE2LimitsTest >> testTimeout [
 	self assert: error class identicalTo: PCRE2MatchTimeout.
 	self assert: error limitName equals: #time.
 	self assert: error elapsed >= 20 milliSeconds
+]
+
+{ #category : 'tests' }
+PCRE2LimitsTest >> testTimeoutCountsOnlyThePlugin [
+	"smalltalk-4: the timeout counts the time spent in the plugin, not the time of the block between two calls: a block that waits 60 ms at each of the 3 calls of 10,000 matches (180 ms) does not time out a search whose calls take a few milliseconds, with a timeout of 100 ms (the old wall clock signalled PCRE2MatchTimeout at the second call)"
+
+	| regex subject count operation |
+	regex := PCRE2 compile: '\d+'.
+	regex matchContext: (PCRE2MatchContext new
+			 timeout: 100 milliSeconds;
+			 yourself).
+	subject := String new: 30000 streamContents: [ :stream | 10000 timesRepeat: [ stream nextPutAll: '12 ' ] ].
+	count := 0.
+	regex matchesIn: subject do: [ :each |
+		count := count + 1.
+		count \\ 4096 = 1 ifTrue: [ (Delay forMilliseconds: 60) wait ] ].
+	self assert: count equals: 10000.
+	"what the operation counts: its calls only"
+	operation := regex
+		             operationOn: subject
+		             variant: #search
+		             from: 1
+		             max: nil.
+	count := 0.
+	operation collect: [ :each | each ] do: [ :each |
+		count := count + 1.
+		count \\ 4096 = 1 ifTrue: [ (Delay forMilliseconds: 60) wait ] ].
+	self assert: operation calls equals: 3.
+	self assert: operation spent < 100 milliSeconds
+]
+
+{ #category : 'tests' }
+PCRE2LimitsTest >> testTimeoutOfASubstitution [
+	"A substitution times out like a search: the time of its calls of primitiveSubstitute"
+
+	| regex error |
+	regex := self longRegex.
+	regex matchContext: (PCRE2MatchContext new timeSlice: 2; timeout: 20 milliSeconds; yourself).
+	error := [ regex copy: (self lines: 200 of: 16) substituting: 'x' ] on: PCRE2LimitExceeded do: [ :e | e ].
+	self assert: error class identicalTo: PCRE2MatchTimeout.
+	self assert: error elapsed >= 20 milliSeconds.
+	self assert: (error messageText includesSubstring: 'in the plugin')
 ]
 
 { #category : 'tests' }
