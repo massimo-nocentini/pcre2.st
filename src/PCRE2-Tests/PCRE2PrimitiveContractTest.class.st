@@ -587,6 +587,27 @@ PCRE2PrimitiveContractTest >> testSubstitute [
 ]
 
 { #category : 'tests' }
+PCRE2PrimitiveContractTest >> testSubstituteElapsed [
+	"The state's [11] (at: 12) is the elapsed microseconds of the call, on the plugin's monotonic clock as the scan header's [7] (the operation sums them for its timeout); it is ignored on input.  With 1 ms slices an INCOMPLETE call lasted at least its slice"
+
+	| handle subject limits dest state answer total |
+	handle := self compile: '\d+' mode: 0.
+	subject := String new: 262144 streamContents: [ :stream | 65536 timesRepeat: [ stream nextPutAll: '123-' ] ].
+	limits := (WordArray new: 8) at: 4 put: 1; yourself.
+	dest := String new: 2 * subject size.
+	state := (WordArray new: 12) at: 12 put: 16rFFFFFFFF; yourself.
+	total := 0.
+	[
+	answer := PCRE2Primitives primSubstitute: handle subject: subject replacement: '<$0>' options: 16r100 limits: limits into: dest state: state.
+	self assert: (state at: 12) < 16rFFFFFFFF.
+	total := total + (state at: 12).
+	answer = 2 ] whileTrue: [ self assert: (state at: 12) >= 1000 ].
+	self assert: answer equals: 0.
+	self assert: (state at: 4) equals: 65536 * 6.
+	self assert: total > 0
+]
+
+{ #category : 'tests' }
 PCRE2PrimitiveContractTest >> testSubstituteChecks [
 	| handle wide dest state words limits |
 	handle := self compile: 'a' mode: 0.

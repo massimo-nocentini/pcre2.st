@@ -5,7 +5,7 @@ I am one search of a `PCRE2Regex` in one subject: `primitiveScan` called as many
 
 Between calls:
 
-- `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked against the time `spent` in the plugin: the sum of the microseconds each scan call measured (its header [7]) or that each substitute call took, never the time of the blocks or of other processes between the calls;
+- `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked against the time `spent` in the plugin: the sum of the microseconds that the plugin measured for each call on its monotonic clock (a scan's header [7], a substitution's state [11]), never the time of the blocks or of other processes between the calls;
 - before each call the width of the subject is looked at again: a ByteString that a block made a WideString (Pharo promotes it in place) goes on in mode 2 from the same place;
 - on the second call the subject is prepared once: a ByteString matched by a 32-bit code (the plugin widened it for the first call) goes on as a WideString, and in mode 3 the subject goes on as a private read-only copy (always: the owner of a read-only WideString can make it writable again);
 - a UTF call tells the plugin that the subject was validated (so that it skips PCRE2's check) only when the call before it checked the same private bytes, which no other object references: the bytes of a `PCRE2Utf8` (private from its creation: from the second call on), or mode 3's copy (from the call after the one that checked it, the third);
@@ -80,11 +80,10 @@ PCRE2ScanOperation >> byteOffsetOf: characters [
 PCRE2ScanOperation >> callSubstitute [
 	"One call of primitiveSubstitute: its answer, after a stale handle is compiled again once"
 
-	| answer start |
+	| answer |
 	self checkWidth.
 	2 timesRepeat: [
 		code isLive ifFalse: [ self takeCode ].
-		start := Time microsecondClockValue.
 		answer := PCRE2Primitives
 			          primSubstitute: code handle
 			          subject: units
@@ -93,9 +92,9 @@ PCRE2ScanOperation >> callSubstitute [
 			          limits: limits
 			          into: dest
 			          state: state.
-		"the state has no elapsed time: the call is timed here (no process switch can happen inside a primitive)"
-		spent := spent + (Time microsecondClockValue - start).
 		answer pcre2Failed ifFalse: [
+			"state [11]: the elapsed microseconds the plugin measured on its monotonic clock, as a scan's header [7]"
+			spent := spent + (state at: 12).
 			self checked.
 			^ answer ].
 		answer isNotFound ifFalse: [ ^ answer signal ].
