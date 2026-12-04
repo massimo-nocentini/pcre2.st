@@ -1,5 +1,5 @@
 "
-I test the contract of the twelve primitives of the `PCRE2Plugin` as `PCRE2Primitives` sees them (each test needs the plugin): the layouts of `primInfo`, `primStatistics`, the compile info, the scan header and the substitution state; the known answers of the contract's examples; and the argument checks in their order (the argument count, the handle, the kinds of the objects and their distinctness, the numbers and offsets, then whether the destinations are mutable and large enough), a failing call writing nothing.
+I test the contract of the twelve primitives of the `PCRE2Plugin` as `PCRE2Primitives` sees them (each test needs the plugin): the layouts of `primInfo`, `primStatistics`, the compile info, the scan header and the substitution state; the known answers of the contract's examples; and the argument checks in their order (the argument count, the handle, the kinds of the objects, the exact classes of the objects a primitive writes, and their distinctness, the numbers and offsets, then whether the destinations are mutable and large enough), a failing call writing nothing.
 
 The methods of the category `wrong arity` call each primitive with one argument too many or too few.
 "
@@ -325,6 +325,65 @@ PCRE2PrimitiveContractTest >> testNameTable [
 	self assert: (PCRE2Primitives primNameTable: handle into: ByteArray new) equals: 0.
 	PCRE2Primitives primFree: handle.
 	self assertFailure: (PCRE2Primitives primNameTable: handle into: ByteArray new) is: #'not found'
+]
+
+{ #category : 'tests' }
+PCRE2PrimitiveContractTest >> testOutputClasses [
+	"glue-2: every object a primitive writes must be of the exact class the image passes (info, buffer, state: a WordArray; dest: a ByteString or a ByteArray for an 8-bit code, a WideString for a 32-bit one), else 'bad argument' at step 3, before the numbers and offsets, with nothing written.  Before the check a mutable WideSymbol, ByteSymbol, BoxedFloat64 or LargePositiveInteger of the right format and size was overwritten (the Symbol table, a Float's value and a LargeInteger corrupted)"
+
+	| byte wide wideSymbol byteSymbol float large bitmap copy |
+	byte := self compile: '\d' mode: 0.
+	wide := self compile: '\d' mode: 2.
+	wideSymbol := ('pcre2contractwords' , (self stringOf: #( 16r3BB )) , (String new: 40 withAll: $a)) asSymbol.
+	self assert: wideSymbol class identicalTo: WideSymbol.
+	byteSymbol := ('pcre2contractbytes' , (String new: 40 withAll: $a)) asSymbol.
+	self assert: byteSymbol class identicalTo: ByteSymbol.
+	float := 1.0e300 * 1.0e5 / 1.0e10.
+	self assert: float class identicalTo: BoxedFloat64.
+	large := (2 raisedTo: 400) + 1.
+	self assert: large class identicalTo: LargePositiveInteger.
+	bitmap := Bitmap new: 44.
+	"compile's info"
+	{ wideSymbol. bitmap. WideString new: 16 } do: [ :each |
+		copy := each copy.
+		self assertFailure: (PCRE2Primitives primCompile: '(a)(b)' mode: 0 options: 0 context: self context info: each) is: #'bad argument'.
+		self assert: each equals: copy ].
+	"before the mode (step 4)"
+	self assertFailure: (PCRE2Primitives primCompile: 'a' mode: 9 options: 0 context: self context info: wideSymbol) is: #'bad argument'.
+	"scan's buffer, before the header's input slots (step 4)"
+	{ wideSymbol. bitmap. WideString new: 44 } do: [ :each |
+		copy := each copy.
+		self assertFailure: (self scan: byte subject: 'a1b2' max: 8 into: each) is: #'bad argument'.
+		self assert: each equals: copy ].
+	"substitute's state"
+	{ wideSymbol. bitmap. WideString new: 12 } do: [ :each |
+		copy := each copy.
+		self assertFailure: (self substitute: byte subject: 'a1b2' replacement: '-' options: 0 into: (String new: 16) state: each) is: #'bad argument'.
+		self assert: each equals: copy ].
+	"the 8-bit destination: a ByteString or a ByteArray"
+	{ byteSymbol. large } do: [ :each |
+		copy := each copy.
+		self assertFailure: (self substitute: byte subject: 'a1b2' replacement: '-' options: 0 into: each state: (WordArray new: 12)) is: #'bad argument'.
+		self assert: each equals: copy ].
+	"the 32-bit destination: a WideString"
+	{ wideSymbol. float. WordArray new: 16. bitmap } do: [ :each |
+		copy := each copy.
+		self assertFailure: (self substitute: wide subject: (self wide: 'a1b2') replacement: '-' options: 0 into: each state: (WordArray new: 12)) is: #'bad argument'.
+		self assert: each equals: copy ].
+	"nothing changed: the Symbols are still the interned ones, the numbers their values"
+	self assert: ('pcre2contractwords' , (self stringOf: #( 16r3BB )) , (String new: 40 withAll: $a)) asSymbol identicalTo: wideSymbol.
+	self assert: ('pcre2contractbytes' , (String new: 40 withAll: $a)) asSymbol identicalTo: byteSymbol.
+	self assert: float equals: 1.0e300 * 1.0e5 / 1.0e10.
+	self assert: large equals: (2 raisedTo: 400) + 1.
+	"the classes the image passes"
+	{ String new: 16. ByteArray new: 16 } do: [ :each |
+		| state |
+		state := WordArray new: 12.
+		self assert: (self substitute: byte subject: 'a1b2' replacement: '-' options: 16r100 into: each state: state) equals: 0.
+		self assert: (each copyFrom: 1 to: (state at: 4)) asString equals: 'a-b-' ].
+	copy := WideString new: 16.
+	self assert: (self substitute: wide subject: (self wide: 'a1b2') replacement: '-' options: 16r100 into: copy state: (WordArray new: 12)) equals: 0.
+	self assert: (copy copyFrom: 1 to: 4) equals: (self wide: 'a-b-')
 ]
 
 { #category : 'tests' }
