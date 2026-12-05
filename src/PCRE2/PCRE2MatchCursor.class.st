@@ -101,9 +101,8 @@ PCRE2MatchCursor >> do: aBlock [
 
 { #category : 'private' }
 PCRE2MatchCursor >> fetchBatch [
-	"The next batch: the matches of the next call of the plugin, again at once after a call that answered none and did not end; the failure that came after the matches of the last batch is signalled here, after I closed"
+	"The next batch: the matches of the next call of the plugin, which may be none (next, nextBatch and atEnd call me again until a match comes or the search ends); the failure that came after the matches of the last batch is signalled here, after I closed, so that a handler sees me closed. Any error or unwinding in here closes me"
 
-	[
 	[
 	failure ifNotNil: [ :code |
 		| scan |
@@ -117,8 +116,7 @@ PCRE2MatchCursor >> fetchBatch [
 	batch := operation records collect: convert.
 	position := 0.
 	last = 0 ifTrue: [ atEnd := true ].
-	last < 0 ifTrue: [ failure := last ].
-	batch isEmpty and: [ atEnd not ] ] whileTrue ] ifCurtailed: [ self close ]
+	last < 0 ifTrue: [ failure := last ] ] ifCurtailed: [ self close ]
 ]
 
 { #category : 'private' }
