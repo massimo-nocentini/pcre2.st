@@ -20,7 +20,8 @@ Indices are 1-based and intervals inclusive.
 
 - `matches:` (the whole subject), `matchesPrefix:`, `search:` (anywhere): Booleans;
 - `firstMatchIn:`, `firstMatchIn:startingAt:`, `matchAt:in:` (anchored at an index): a `PCRE2Match` or nil;
-- `matchesIn:` (an Array of `PCRE2Match`), `matchesIn:do:`, `matchesIn:collect:`, `matchingRangesIn:` (Intervals, no match objects), `countIn:`.
+- `matchesIn:` (an Array of `PCRE2Match`), `matchesIn:do:`, `matchesIn:collect:`, `matchingRangesIn:` (Intervals, no match objects), `countIn:`;
+- `matchCursorIn:`, `matchCursorIn:from:` and `rangeCursorIn:`: a `PCRE2MatchCursor`, which finds the same matches as they are asked for (`next`, `nextBatch`, `do:`), in batches that grow from 16 to 4096 matches a call.
 
 A `PCRE2Utf8` (a ByteArray of UTF-8, `aByteArray pcre2Utf8`) is matched in mode 1, PCRE2's 8-bit library in UTF mode: its matches answer character intervals and decoded strings, and byte intervals too.
 
@@ -332,6 +333,22 @@ PCRE2Regex >> matchAt: anIndex in: aSubject [
 	^ self first: #anchored in: aSubject at: anIndex
 ]
 
+{ #category : 'matching' }
+PCRE2Regex >> matchCursorIn: aSubject [
+	"A PCRE2MatchCursor over the PCRE2Matches in aSubject: they are found as they are asked for (next, nextBatch, do:), in batches that grow from 16 to 4096"
+
+	^ self matchCursorIn: aSubject from: 1
+]
+
+{ #category : 'matching' }
+PCRE2Regex >> matchCursorIn: aSubject from: anIndex [
+	"A PCRE2MatchCursor over the PCRE2Matches in aSubject from the character index anIndex (1 to its size plus 1)"
+
+	| operation |
+	operation := self operationOn: aSubject variant: #search from: anIndex max: nil.
+	^ PCRE2MatchCursor on: operation converting: [ :offsets | operation matchFor: offsets ]
+]
+
 { #category : 'testing' }
 PCRE2Regex >> matches: aSubject [
 	"Whether I match the whole of aSubject"
@@ -381,6 +398,15 @@ PCRE2Regex >> matchingRangesIn: aSubject [
 		  operation
 			  collect: [ :offsets | operation rangeFor: offsets ]
 			  do: [ :each | stream nextPut: each ] ]
+]
+
+{ #category : 'matching' }
+PCRE2Regex >> rangeCursorIn: aSubject [
+	"A PCRE2MatchCursor over the Intervals of the matches in aSubject (no match objects), as matchingRangesIn: answers them"
+
+	| operation |
+	operation := self operationOn: aSubject variant: #search from: 1 max: nil.
+	^ PCRE2MatchCursor on: operation converting: [ :offsets | operation rangeFor: offsets ]
 ]
 
 { #category : 'private' }

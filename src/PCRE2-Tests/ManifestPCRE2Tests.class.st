@@ -19,6 +19,7 @@ With the plugin (each test skips without it):
 - `PCRE2Utf8Test` UTF-8 subjects: byte and character intervals, invalid UTF-8, a linear walk;
 - `PCRE2SubstituteTest` substitution and translation: PCRE2's replacement syntax, errors, growth, many calls, every kind of subject;
 - `PCRE2SplitTest` splitting;
+- `PCRE2MatchCursorTest` `PCRE2MatchCursor`, the pull form of a search: the answers of `matchesIn:` by every pull, growing batches, time slices, errors after matches, a new session in the middle;
 - `PCRE2ConvenienceTest` the String conveniences and `PCRE2RegexCache`;
 - `PCRE2LimitsTest` the match and heap limits, the timeout, time slices, other processes, concurrent searches, windows;
 - `PCRE2LifecycleTest` release, finalization, sessions, releaseAll and stale handles, the compiled budget;

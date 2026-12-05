@@ -3,6 +3,8 @@ I am one search of a `PCRE2Regex` in one subject: `primitiveScan` called as many
 
 `collect:do:` turns the records of each call into objects (`PCRE2Match`es or Intervals) before it evaluates the block with any of them, so a block may search with the same regex, or the same pattern, without disturbing me.
 
+`pull`, `pullAfter:` and `perCall:` are the same loop taken one call at a time, for a `PCRE2MatchCursor`: `pull` makes one call (the first one prepares me), `pullAfter:` does what `collect:do:` does between two calls, and `perCall:` sets how many matches the next call may find (the cursor's growing batches), in a new buffer.
+
 Between calls:
 
 - `FULL` (my buffer is full: up to 4096 matches a call, `(subject size + 1) min: 4096`) and `INCOMPLETE` (a time slice is over) continue from where the plugin stopped; after `INCOMPLETE` other processes may run (`Processor yield`), and the `timeout` of the match context is checked against the time `spent` in the plugin: the sum of the microseconds that the plugin measured for each call on its monotonic clock (a scan's header [7], a substitution's state [11]), never the time of the blocks or of other processes between the calls;
@@ -187,6 +189,36 @@ PCRE2ScanOperation >> prepareReplacement: aTemplate [
 	replacement := (source class == ByteString or: [ source class == WideString ])
 		               ifTrue: [ source ]
 		               ifFalse: [ PCRE2Primitives units: source ]
+]
+
+{ #category : 'pulling' }
+PCRE2ScanOperation >> perCall: anInteger [
+	"For a PCRE2MatchCursor: at most anInteger matches a call (up to 4096) from the next call on, in a new buffer once my code is known (the cursor's batches grow; collect:do: never sends this)"
+
+	limit := anInteger.
+	code ifNil: [ ^ self ].
+	max := anInteger min: 4096.
+	buffer := WordArray new: 12 + (max * 2 * code pairs)
+]
+
+{ #category : 'pulling' }
+PCRE2ScanOperation >> pull [
+	"For a PCRE2MatchCursor: the next call of primitiveScan, the first one after preparing the operation; after a fall back of mode 3 the call again in mode 2, as collect:do: does.  Answer the plugin's answer: 0 END, 1 FULL, 2 INCOMPLETE, or a negative code of PCRE2 (signal: it) that comes after the records of the call.  Before the pull that follows an answer 1 or 2, send pullAfter: with it"
+
+	| answer |
+	calls ifNil: [ self prepare ].
+	[
+	answer := self call.
+	calls := calls + 1.
+	answer < 0 and: [ self fallsBack: answer ] ] whileTrue.
+	^ answer
+]
+
+{ #category : 'pulling' }
+PCRE2ScanOperation >> pullAfter: answer [
+	"For a PCRE2MatchCursor, before the pull that follows one that answered FULL (1) or INCOMPLETE (2): resume where the plugin stopped, check the timeout, and let other processes run after INCOMPLETE, as collect:do: does between two calls"
+
+	self continueAfter: answer
 ]
 
 { #category : 'private' }

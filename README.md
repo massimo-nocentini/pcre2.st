@@ -69,6 +69,7 @@ Indices are 1-based and intervals inclusive.
 - `matches:` (the whole subject), `matchesPrefix:`, `search:` (anywhere): Booleans;
 - `firstMatchIn:`, `firstMatchIn:startingAt:`, `matchAt:in:` (anchored at an index): a `PCRE2Match` or nil;
 - `matchesIn:` (an Array of `PCRE2Match`), `matchesIn:do:`, `matchesIn:collect:`, `matchingRangesIn:` (Intervals, no match objects), `countIn:`;
+- `matchCursorIn:`, `matchCursorIn:from:` and `rangeCursorIn:`: a `PCRE2MatchCursor`, the same matches pulled as they are needed (`next`, `atEnd`, `do:`, `upToEnd`, `close`; `nextBatch`, the batch source protocol of lazy sequences), in batches that grow from 16 to 4096 matches a call, so that the first 1000 matches take 6 calls of the plugin;
 - a `PCRE2Match` answers `string`, `at:` (a group number or name; nil when unset), `interval`, `intervalAt:`, `start`, `stop`, `isSet:`, `groups`, `namedGroups`, `isEmpty`;
 - the regex answers `captureCount`, `captureNames`, `namedGroups`, `jitStatus`, `isWindowable`.
 
@@ -97,7 +98,7 @@ Compiled codes live in C memory: `release` frees a regex's codes at once, finali
 
 ## Tests
 
-`PCRE2-Tests` has 19 test classes and 204 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
+`PCRE2-Tests` has 20 test classes and 230 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
 
 ```sh
 PCRE2_TESTDATA_DIR=<pcre2-10.49>/testdata sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir> <image>
@@ -106,11 +107,12 @@ PCRE2_EXPECT_PLUGIN=no sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir with
 
 Results on 2026-12-05 (Linux x86_64, the native VM of pharo-vm's branch `pharo-12-phase2`, whose plugin takes the exact classes of every argument):
 
-- Pharo 12, 13, 14 and 15 with the plugin and PCRE2's test data: 204 runs, 204 passed, in about 6 seconds (9 to 10 s with the load);
-- with `PHARO_PCRE2_NO_JIT=1` and no test data: 133 passed, 71 skipped (the `#jit` runs and `PCRE2TestdataTest`);
-- without the plugin: 28 passed, 176 skipped ("PCRE2Plugin not available");
+- Pharo 12, 13, 14 and 15 with the plugin and PCRE2's test data: 230 runs, 230 passed, in about 9 seconds (about 12 s with the load);
+- with `PHARO_PCRE2_NO_JIT=1` and no test data: 145 passed, 85 skipped (the `#jit` runs, `PCRE2TestdataTest` and `PCRE2MatchCursorTest>>testTestdata`);
+- without the plugin: 28 passed, 202 skipped ("PCRE2Plugin not available");
 - `PCRE2TestdataTest` with PCRE2's own test data, in each engine: `testoutput1` (1379 blocks, 111 skipped for their modifiers or directives) 2474 subjects in mode 0 and 2474 in mode 2, no difference; `testoutput4` 1288 subjects of its UTF blocks in mode 3 (UTF-32) and 1288 in mode 1 (UTF-8), no difference, 1355 in mode 2 with 171 allowed differences (161 caseless matches above 127, which in a mode that is not UTF need UCP, the default of `PCRE2Options`, and then give pcre2test's answer; 7 group names that are not ASCII; 3 `\N{U+...}`), and the 77 subjects of its other blocks in mode 0, no difference;
-- `PCRE2RxDifferentialTest`: 30 patterns on 100 random ASCII subjects, the same ranges as Pharo's Rx.
+- `PCRE2RxDifferentialTest`: 30 patterns on 100 random ASCII subjects, the same ranges as Pharo's Rx;
+- `PCRE2MatchCursorTest`: the cursor, pulled by `next`, by `nextBatch`, by both in turn and by `do:`, answers what `matchesIn:` answers for the 20 patterns and 29 subjects of `PCRE2EngineEquivalenceTest` (ByteString, WideString and `PCRE2Utf8`), and, in each engine, for the subjects of PCRE2's test data: `testoutput1` 2474 in mode 0 and 2474 in mode 2, the UTF blocks of `testoutput4` 1288 in mode 1 and 1288 in mode 3.
 
 ## Benchmarks
 

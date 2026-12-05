@@ -13,8 +13,9 @@ The three answers are `'12'`, `'due 02/12/2026'` and `{ 2 to: 2. 4 to: 5 }`.
 ## Core
 
 - `PCRE2`: the facade (`compile:`, `compile:options:`, `escape:`, `regexFor:`, availability, plugin information, statistics, settings);
-- `PCRE2Regex`: a compiled pattern and its searches (`matches:`, `search:`, `firstMatchIn:`, `matchesIn:do:`, `matchingRangesIn:`...), substitutions (`copy:substituting:`, `copy:replacingMatchesWith:`, `copy:translatingMatchesUsing:`) and splits (`split:`);
+- `PCRE2Regex`: a compiled pattern and its searches (`matches:`, `search:`, `firstMatchIn:`, `matchesIn:do:`, `matchingRangesIn:`, `matchCursorIn:`...), substitutions (`copy:substituting:`, `copy:replacingMatchesWith:`, `copy:translatingMatchesUsing:`) and splits (`split:`);
 - `PCRE2Match`: one match, its groups and intervals;
+- `PCRE2MatchCursor`: the matches of a search pulled as they are needed (`next`, `nextBatch`), in growing batches;
 - `PCRE2Options`: the compile options of a pattern;
 - `PCRE2MatchContext`: the limits of a search, its time slices and timeout;
 - `PCRE2Utf8`: a ByteArray matched as UTF-8 (mode 1), and `PCRE2Utf8Index`, which turns its byte offsets into characters.
