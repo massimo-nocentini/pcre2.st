@@ -184,7 +184,9 @@ PCRE2ScanOperation >> prepareReplacement: aTemplate [
 					^ PCRE2ArgumentError signal: 'the replacement of a ByteArray subject is bytes: a String of characters up to 255 or a ByteArray, not ' , aTemplate printString ].
 				mode := 2.
 				self takeCode ] ].
-	replacement := source
+	replacement := (source class == ByteString or: [ source class == WideString ])
+		               ifTrue: [ source ]
+		               ifFalse: [ PCRE2Primitives units: source ]
 ]
 
 { #category : 'private' }
@@ -345,7 +347,7 @@ PCRE2ScanOperation >> fallsBack: answer [
 
 	((answer = -27 or: [ answer = -28 ]) and: [ mode = 3 ]) ifFalse: [ ^ false ].
 	mode := 2.
-	units := regex subjectUnits: subject.
+	units := PCRE2Primitives units: (regex subjectUnits: subject).
 	ownUnits := false.
 	checkedUnits := nil.
 	self takeCode.
@@ -379,6 +381,9 @@ PCRE2ScanOperation >> prepare [
 	PCRE2Primitives ensureAvailable.
 	mode := regex modeOf: subject.
 	units := regex subjectUnits: subject.
+	"what the plugin reads must be of a class it takes (PCRE2Primitives class>>units: copies a subclass of ByteString, WideString or ByteArray); the common classes without a send"
+	(units class == ByteString or: [ units class == WideString or: [ units class == ByteArray ] ]) ifFalse: [
+		units := PCRE2Primitives units: units ].
 	mode = 1
 		ifTrue: [
 			index := PCRE2Utf8Index on: units.

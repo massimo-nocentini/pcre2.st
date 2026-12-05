@@ -5,6 +5,10 @@ The twelve primitives are `primInfo`, `primStatistics`, `primCompile:...`, `prim
 
 The plugin is used only when it speaks my protocol (`pluginInfo`, asked once per session); `ensureAvailable` signals `PCRE2Unavailable` otherwise.
 
+## The classes of the arguments
+
+Every argument must be of the exact class the image passes (no subclass), or the primitive fails with `#'bad argument'` and writes nothing: a pattern, a subject or a replacement is a `ByteString`, `ByteSymbol` or `ByteArray` (8-bit units) or a `WideString` or `WideSymbol` (32-bit units); the context, limits, info, scan buffer and substitution state are `WordArray`s; a substitution's destination is a `ByteString` or `ByteArray` for an 8-bit code, a `WideString` for a 32-bit one; the name table's destination and the bytes of `primUtf8Count:from:to:` and `primUtf8Skip:from:count:` are `ByteArray`s; handles, modes, options, offsets, counts and budgets are SmallIntegers. `units:` turns any other String or bytes object (a subclass of `ByteString`, `WideString` or `ByteArray`, another String) into a copy of one of these classes, keeping its width: every pattern, subject and replacement of a regex goes through it (a search tests the common classes first, without a send).
+
 ## Sessions and epochs
 
 A compiled pattern is a handle into a table of C memory that lives as long as the plugin is loaded. `session` is the session the handles belong to and `epoch` counts the calls of `freeAll`, which make every handle stale: a `PCRE2Code` of another session or epoch is compiled again before it is used, without a round trip with a stale handle.
@@ -260,6 +264,22 @@ PCRE2Primitives class >> statisticsKeys [
 	"The names of the 20 counters of primStatistics, in their order"
 
 	^ #( #liveHandles #liveCompiledBytes #liveJitBytes #transientLiveBytes #transientPeakBytes #compiles #compileErrors #codesWithJit #jitCompileFailures #calls #matches #jitStackRetries #interpreterFallbacks #widenedSubjects #incompleteAnswers #budgetRefusals #handlesFreed #staleLookups #windowRetries #pluginBugs )
+]
+
+{ #category : 'converting' }
+PCRE2Primitives class >> units: aStringOrBytes [
+	"aStringOrBytes as the primitives take a pattern, a subject or a replacement: itself when it is a ByteString, a WideString, a ByteArray, a ByteSymbol or a WideSymbol (the classes the plugin accepts, exactly), else a new object with the same units: a WideString for a String of 32-bit units (a subclass of WideString) or with a character above 255, a ByteString for another String (a subclass of ByteString), a ByteArray for a subclass of ByteArray of pure bytes; anything else (a CompiledMethod) as it is, which the plugin refuses"
+
+	| class |
+	class := aStringOrBytes class.
+	(class == ByteString or: [ class == WideString or: [ class == ByteArray or: [ class == ByteSymbol or: [ class == WideSymbol ] ] ] ]) ifTrue: [ ^ aStringOrBytes ].
+	aStringOrBytes isString ifTrue: [
+		^ (aStringOrBytes isWideString or: [ aStringOrBytes isOctetString not ])
+			  ifTrue: [ WideString withAll: aStringOrBytes ]
+			  ifFalse: [ ByteString withAll: aStringOrBytes ] ].
+	^ ((aStringOrBytes isKindOf: ByteArray) and: [ class instSpec between: 16 and: 23 ])
+		  ifTrue: [ ByteArray withAll: aStringOrBytes ]
+		  ifFalse: [ aStringOrBytes ]
 ]
 
 { #category : 'testing' }

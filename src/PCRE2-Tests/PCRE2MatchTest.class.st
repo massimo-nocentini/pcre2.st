@@ -181,6 +181,29 @@ PCRE2MatchTest >> testSubjects [
 ]
 
 { #category : 'tests' }
+PCRE2MatchTest >> testSubclassSubjects [
+	"A subject of a subclass of ByteString, WideString or ByteArray (the plugin takes the exact classes only) is matched as a copy of its units, in the mode of its width: the matches of its class, the subject itself in them"
+
+	| regex utf32 |
+	regex := PCRE2 compile: '\d+'.
+	utf32 := PCRE2 compile: '\d+' options: (PCRE2Options new utf32: true; yourself).
+	{ 'a12b3'. self wide: 'a12b3'. self stringOf: #( 955 49 50 98 51 ). 'a12b3' asByteArray } do: [ :each |
+		| subject expected |
+		subject := self subclassInstance: each.
+		self deny: subject class identicalTo: each class.
+		expected := regex matchingRangesIn: each.
+		self assert: expected equals: { 2 to: 3. 5 to: 5 }.
+		self assert: (regex matchingRangesIn: subject) equals: expected.
+		self assert: ((regex matchesIn: subject) collect: [ :match | match interval ]) equals: expected.
+		self assert: (regex firstMatchIn: subject) subject identicalTo: subject.
+		self assert: (regex countIn: subject) equals: 2.
+		self assert: ((regex split: subject) collect: [ :piece | piece asArray ]) equals: ((regex split: each) collect: [ :piece | piece asArray ]).
+		each isString ifTrue: [
+			self assert: (utf32 matchingRangesIn: subject) equals: expected.
+			self assert: (subject pcre2AllRangesOf: '\d+') equals: expected ] ]
+]
+
+{ #category : 'tests' }
 PCRE2MatchTest >> testTesting [
 	| regex |
 	regex := PCRE2 compile: '\d+'.

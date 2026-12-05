@@ -7,7 +7,8 @@ A subject is matched where it is, by the library of its width, and offsets are c
 
 - ByteString, ByteSymbol, ByteArray (raw bytes): mode 0, PCRE2's 8-bit library, Latin-1 (a ByteArray pattern is Latin-1 there and in mode 2, but UTF-8 for a `PCRE2Utf8` subject, mode 1);
 - WideString, WideSymbol: mode 2, the 32-bit library, every 32-bit value a character (mode 3, UTF-32, with `PCRE2Options>>utf32:`; a subject with values that are not code points then falls back to mode 2);
-- Text: its string.
+- Text: its string;
+- a subclass of `ByteString`, `WideString` or `ByteArray`, or another String: a copy of its units in `ByteString`, `WideString` or `ByteArray` (`PCRE2Primitives class>>units:`; the plugin takes these classes and the two Symbol classes only), matched in the mode of its width. The same holds for a pattern and a replacement of a subclass of `ByteString` or `WideString` (a pattern or a replacement of bytes is a `ByteArray` exactly).
 
 I compile one code per mode and variant, lazily, the first time a subject needs it (`PCRE2 compile:` compiles the pattern's own mode at once, so that a syntax error shows). A pattern that mode 0 cannot hold (a character above 255, `\x{100}`) matches ByteStrings with its 32-bit code: the plugin widens the subject for the first call, and the search goes on with `asWideString`.
 
@@ -468,7 +469,9 @@ PCRE2Regex >> setPattern: aPattern options: aPCRE2Options [
 	(source isString or: [ source class == ByteArray ]) ifFalse: [
 		^ PCRE2ArgumentError signal: 'a pattern is a String or a ByteArray, not ' , aPattern printString ].
 	(aPCRE2Options isKindOf: PCRE2Options) ifFalse: [ ^ PCRE2ArgumentError signal: 'not PCRE2Options: ' , aPCRE2Options printString ].
-	pattern := source copy beReadOnlyObject; yourself.
+	pattern := PCRE2Primitives units: source.
+	pattern == source ifTrue: [ pattern := source copy ].
+	pattern beReadOnlyObject.
 	options := aPCRE2Options copy beReadOnlyObject; yourself.
 	codes := Array new: 12.
 	captureCount := 0.

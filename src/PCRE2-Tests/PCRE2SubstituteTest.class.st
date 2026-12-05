@@ -178,6 +178,25 @@ PCRE2SubstituteTest >> testSubjects [
 ]
 
 { #category : 'tests' }
+PCRE2SubstituteTest >> testSubclasses [
+	"Subjects and templates of subclasses of ByteString, WideString or ByteArray (the plugin takes the exact classes only) are substituted as copies of their units: the answers of their classes, a ByteArray for a ByteArray subject"
+
+	| regex lambda answer |
+	regex := PCRE2 compile: '(\d)'.
+	lambda := self stringOf: #( 955 ).
+	self assert: (regex copy: (self subclassInstance: 'a1b2') substituting: (self subclassInstance: '<$1>')) equals: 'a<1>b<2>'.
+	self assert: (regex copy: (self subclassInstance: (self wide: 'a1b2')) substituting: '<$1>') equals: 'a<1>b<2>'.
+	answer := regex copy: 'a1b2' substituting: (self subclassInstance: lambda).
+	self assert: answer equals: (self stringOf: #( 97 955 98 955 )).
+	self assert: (regex copy: (self subclassInstance: (self wide: 'a1b2')) substituting: (self subclassInstance: (self wide: '-'))) equals: 'a-b-'.
+	answer := regex copy: (self subclassInstance: 'a1b2' asByteArray) substituting: '-'.
+	self assert: answer class identicalTo: ByteArray.
+	self assert: answer equals: 'a-b-' asByteArray.
+	self assert: (regex copy: 'a1b2' asByteArray pcre2Utf8 substituting: (self subclassInstance: lambda)) equals: (self stringOf: #( 97 955 98 955 )) utf8Encoded.
+	self assert: ((self subclassInstance: 'a1b2') pcre2Replace: '\d' with: (self subclassInstance: '$')) equals: 'a$b$'
+]
+
+{ #category : 'tests' }
 PCRE2SubstituteTest >> testTranslate [
 	| regex result |
 	regex := PCRE2 compile: '\d+'.

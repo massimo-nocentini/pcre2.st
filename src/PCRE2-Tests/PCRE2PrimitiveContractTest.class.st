@@ -1,5 +1,5 @@
 "
-I test the contract of the twelve primitives of the `PCRE2Plugin` as `PCRE2Primitives` sees them (each test needs the plugin): the layouts of `primInfo`, `primStatistics`, the compile info, the scan header and the substitution state; the known answers of the contract's examples; and the argument checks in their order (the argument count, the handle, the kinds of the objects, the exact classes of the objects a primitive writes, and their distinctness, the numbers and offsets, then whether the destinations are mutable and large enough), a failing call writing nothing.
+I test the contract of the twelve primitives of the `PCRE2Plugin` as `PCRE2Primitives` sees them (each test needs the plugin): the layouts of `primInfo`, `primStatistics`, the compile info, the scan header and the substitution state; the known answers of the contract's examples; and the argument checks in their order (the argument count, the handle, the kinds of the objects, the exact classes of the objects a primitive writes and of those it reads, and their distinctness, the numbers and offsets, then whether the destinations are mutable and large enough), a failing call writing nothing; and `PCRE2Primitives class>>units:`, which gives the plugin the classes it takes.
 
 The methods of the category `wrong arity` call each primitive with one argument too many or too few.
 "
@@ -325,6 +325,67 @@ PCRE2PrimitiveContractTest >> testNameTable [
 	self assert: (PCRE2Primitives primNameTable: handle into: ByteArray new) equals: 0.
 	PCRE2Primitives primFree: handle.
 	self assertFailure: (PCRE2Primitives primNameTable: handle into: ByteArray new) is: #'not found'
+]
+
+{ #category : 'tests' }
+PCRE2PrimitiveContractTest >> testInputClasses [
+	"The parity of the outputs (testOutputClasses) for the objects a primitive reads: a pattern, a subject or a replacement is a ByteString, a ByteSymbol or a ByteArray (8-bit units) or a WideString or a WideSymbol (32-bit units), exactly; the context and the limits are WordArrays.  Any other class of the right format is 'bad argument' at step 3, before the numbers and offsets, with nothing written.  Before the check a subclass, a LargePositiveInteger, a BoxedFloat64, a WordArray, a Bitmap or a WideString of 8 words was read"
+
+	| byte wide wideSymbol accepted refused buffer state answer |
+	byte := self compile: '\d' mode: 0.
+	wide := self compile: '\d' mode: 2.
+	wideSymbol := ('pcreinputs' , (self stringOf: #( 16r3BB )) , '1b2') asSymbol.
+	self assert: wideSymbol class identicalTo: WideSymbol.
+	accepted := { 'a1b2'. #a1b2. 'a1b2' asByteArray. self wide: 'a1b2'. wideSymbol }.
+	refused := {
+		           (self subclassInstance: 'a1b2').
+		           (self subclassInstance: (self wide: 'a1b2')).
+		           (self subclassInstance: 'a1b2' asByteArray).
+		           ((2 raisedTo: 100) + 1).
+		           (1.0e300 * 1.0e5 / 1.0e10).
+		           (WordArray withAll: #( 97 49 98 50 )).
+		           (Bitmap new: 4) }.
+	self assert: (refused at: 5) class identicalTo: BoxedFloat64.
+	"patterns"
+	accepted do: [ :each |
+		answer := PCRE2Primitives primCompile: each mode: 2 options: 0 context: self context info: (WordArray new: 16).
+		self assert: (answer isInteger and: [ answer >= (1 bitShift: 56) ]) description: [ 'a pattern ' , each class name ].
+		handles add: answer ].
+	refused do: [ :each |
+		self assertFailure: (PCRE2Primitives primCompile: each mode: 2 options: 0 context: self context info: (WordArray new: 16)) is: #'bad argument'.
+		self assertFailure: (PCRE2Primitives primCompile: each mode: 9 options: 0 context: self context info: (WordArray new: 16)) is: #'bad argument' ].
+	"the context: a WordArray (zeros are valid words)"
+	{ WideString new: 8. Bitmap new: 8 } do: [ :each |
+		self assertFailure: (PCRE2Primitives primCompile: 'a' mode: 0 options: 0 context: each info: (WordArray new: 16)) is: #'bad argument' ].
+	"subjects"
+	buffer := WordArray new: 44.
+	accepted do: [ :each |
+		self assert: (self scan: wide subject: each max: 16 into: buffer) equals: 0.
+		self assert: (buffer at: 1) equals: 2 ].
+	(accepted first: 3) do: [ :each |
+		self assert: (self scan: byte subject: each max: 16 into: buffer) equals: 0.
+		self assert: (buffer at: 1) equals: 2 ].
+	buffer := self buffer: 44.
+	refused do: [ :each |
+		self assertFailure: (self scan: wide subject: each max: 16 into: buffer) is: #'bad argument'.
+		self assertFailure: (PCRE2Primitives primScan: wide subject: each from: 99 options: 0 limits: (WordArray new: 8) max: 16 into: buffer) is: #'bad argument' ].
+	"the limits: a WordArray"
+	{ WideString new: 8. Bitmap new: 8 } do: [ :each |
+		self assertFailure: (PCRE2Primitives primScan: byte subject: 'a1' from: 0 options: 0 limits: each max: 16 into: buffer) is: #'bad argument'.
+		self assertFailure: (PCRE2Primitives primSubstitute: byte subject: 'a1' replacement: '-' options: 0 limits: each into: (String new: 8) state: (WordArray new: 12)) is: #'bad argument' ].
+	self assert: (buffer allSatisfy: [ :each | each = 16r5A5A5A5A ]).
+	"substitution: every accepted subject with every accepted replacement"
+	accepted do: [ :subject |
+		accepted do: [ :replacement |
+			| dest |
+			dest := WideString new: 128.
+			state := WordArray new: 12.
+			self assert: (self substitute: wide subject: subject replacement: replacement options: 0 into: dest state: state) equals: 0 ] ].
+	refused do: [ :each |
+		state := WordArray new: 12.
+		self assertFailure: (self substitute: wide subject: each replacement: '-' options: 0 into: (WideString new: 16) state: state) is: #'bad argument'.
+		self assertFailure: (self substitute: wide subject: 'a1b2' replacement: each options: 0 into: (WideString new: 16) state: state) is: #'bad argument'.
+		self assert: (state allSatisfy: [ :word | word = 0 ]) ]
 ]
 
 { #category : 'tests' }
@@ -665,7 +726,10 @@ PCRE2PrimitiveContractTest >> testUtf8 [
 	self assert: (PCRE2Primitives primUtf8Skip: bytes from: 0 count: 0) equals: 0.
 	self assert: (PCRE2Primitives primUtf8Skip: bytes from: 1 count: 1) equals: 3.
 	self assert: (PCRE2Primitives primUtf8Skip: bytes from: 0 count: 10) equals: 6.
-	self assert: (PCRE2Primitives primUtf8Count: 'abc' from: 0 to: 3) equals: 3.
+	"bytes: a ByteArray exactly"
+	{ 'abc'. #abc. self subclassInstance: #[ 97 98 99 ] } do: [ :each |
+		self assertFailure: (PCRE2Primitives primUtf8Count: each from: 0 to: 3) is: #'bad argument'.
+		self assertFailure: (PCRE2Primitives primUtf8Skip: each from: 0 count: 1) is: #'bad argument' ].
 	#( #( -1 2 ) #( 3 2 ) #( 0 7 ) ) do: [ :each |
 		self assertFailure: (PCRE2Primitives primUtf8Count: bytes from: each first to: each last) is: #'bad index' ].
 	self assertFailure: (PCRE2Primitives primUtf8Count: (WordArray new: 2) from: 0 to: 1) is: #'bad argument'.
@@ -674,6 +738,28 @@ PCRE2PrimitiveContractTest >> testUtf8 [
 	self assertFailure: (PCRE2Primitives primUtf8Skip: bytes from: -1 count: 1) is: #'bad index'.
 	self assertFailure: (PCRE2Primitives primUtf8Skip: bytes from: 0 count: -1) is: #'bad argument'.
 	self assertFailure: (PCRE2Primitives primUtf8Skip: (self wide: 'a') from: 0 count: 1) is: #'bad argument'
+]
+
+{ #category : 'tests' }
+PCRE2PrimitiveContractTest >> testUnits [
+	"units: answers the objects of the classes the plugin takes as they are (the eager paths copy nothing), and a copy of the same units, of the same width, for a subclass of ByteString, WideString or ByteArray"
+
+	| wide |
+	wide := self stringOf: #( 955 97 ).
+	{ 'ab'. #ab. #[ 1 2 ]. self wide: 'ab'. wide. wide asSymbol } do: [ :each |
+		self assert: (PCRE2Primitives units: each) identicalTo: each ].
+	{
+		('ab' -> ByteString).
+		((self wide: 'ab') -> WideString).
+		(wide -> WideString).
+		(#[ 1 2 255 ] -> ByteArray) } do: [ :each |
+		| instance units |
+		instance := self subclassInstance: each key.
+		units := PCRE2Primitives units: instance.
+		self assert: units class identicalTo: each value.
+		self assert: units asArray equals: each key asArray ].
+	"a CompiledMethod is not bytes the plugin reads: it stays as it is (and the plugin refuses it)"
+	self assert: (PCRE2Primitives units: Object >> #yourself) identicalTo: Object >> #yourself
 ]
 
 { #category : 'wrong arity' }

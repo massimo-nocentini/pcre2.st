@@ -2,12 +2,17 @@
 I am the abstract test of PCRE2. My subclasses run with `engine` `#jit` and `#interpreter` (`engines`): `#interpreter` sets the test hook `#noJit` of `PCRE2Primitives`, so that every compile asks for no JIT code and every search for PCRE2's interpreter; `#jit` skips where the JIT does not work (WebAssembly, `PHARO_PCRE2_NO_JIT`). A subclass whose tests do not depend on the engine answers `#( #any )`.
 
 `requirePlugin` skips a test that needs the `PCRE2Plugin` when the VM has none (or it is hidden by the test hook `#pluginMissing`); `setUp` and `tearDown` remove every test hook. `isSmall` (WebAssembly) makes large inputs smaller.
+
+`subclassInstance:` makes an instance of a subclass of `ByteString`, `WideString` or `ByteArray`, as a user may define one: one anonymous subclass of each, made once and kept in the class variable `Subclasses` (with a new anonymous class per call, collected soon after, a send such as `isWideString` to these instances now and then answered for another class in full runs on the Cog VM, 5 runs of 16 on 2026-12-05; one class each, kept, gave 48 green runs of 48).
 "
 Class {
 	#name : 'PCRE2TestCase',
 	#superclass : 'ParametrizedTestCase',
 	#instVars : [
 		'engine'
+	],
+	#classVars : [
+		'Subclasses'
 	],
 	#category : 'PCRE2-Tests-Support',
 	#package : 'PCRE2-Tests',
@@ -94,6 +99,18 @@ PCRE2TestCase >> size: anInteger [
 	^ self class isSmall
 		  ifTrue: [ anInteger // 10 ]
 		  ifFalse: [ anInteger ]
+]
+
+{ #category : 'helpers' }
+PCRE2TestCase >> subclassInstance: anObject [
+	"A copy of anObject (a ByteString, a WideString, a ByteArray) whose class is an anonymous subclass of its class, as an instance of a subclass that a user defined; the subclass is made once and kept"
+
+	| copy subclass |
+	Subclasses ifNil: [ Subclasses := IdentityDictionary new ].
+	subclass := Subclasses at: anObject class ifAbsentPut: [ anObject class newAnonymousSubclass ].
+	copy := anObject copy.
+	subclass adoptInstance: copy.
+	^ copy
 ]
 
 { #category : 'helpers' }

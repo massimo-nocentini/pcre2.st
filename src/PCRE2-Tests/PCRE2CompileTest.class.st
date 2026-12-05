@@ -160,6 +160,21 @@ PCRE2CompileTest >> testPatternIsCopied [
 ]
 
 { #category : 'tests' }
+PCRE2CompileTest >> testSubclassPatterns [
+	"A pattern of a subclass of ByteString or WideString is compiled from a read-only copy of its characters in its class's (the plugin takes the exact classes only), of the same width"
+
+	{ '\d+'. self wide: '\d+' } do: [ :each |
+		| pattern regex |
+		pattern := self subclassInstance: each.
+		regex := PCRE2 compile: pattern.
+		self assert: regex pattern class identicalTo: each class.
+		self assert: regex pattern isReadOnlyObject.
+		self assert: regex pattern asArray equals: each asArray.
+		self assert: (regex matchingRangesIn: 'a12b3') equals: { 2 to: 3. 5 to: 5 }.
+		self assert: ('a12b3' pcre2AllRangesOf: pattern) equals: { 2 to: 3. 5 to: 5 } ]
+]
+
+{ #category : 'tests' }
 PCRE2CompileTest >> testUtf32 [
 	| regex |
 	regex := PCRE2 compile: '\w+' options: (PCRE2Options new utf32: true; yourself).
