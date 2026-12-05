@@ -2,9 +2,10 @@
 I test `PCRE2MatchCursor`, the pull form of a search (`matchCursorIn:`, `matchCursorIn:from:`, `rangeCursorIn:`):
 
 - it answers what `matchesIn:` and `matchingRangesIn:` answer, pulled by `next`, by `nextBatch`, by both in turn and by `do:`: on the patterns and subjects of `PCRE2EngineEquivalenceTest` as ByteStrings, WideStrings and `PCRE2Utf8`, and on PCRE2's own test data (`testoutput1` in modes 0 and 2, the UTF blocks of `testoutput4` in modes 1 and 3; skipped without `PCRE2_TESTDATA_DIR`);
-- its batches grow from 16 to 4096 matches a call, so the first 1000 matches take 6 calls;
+- its batches grow from 16 to 4096 matches a call, so the first 1000 matches take 6 calls, and only after a call that filled its buffer;
+- a search in mode 3 (`utf32: true`) over a subject with surrogates goes on in mode 2, whether the first call or a later one finds them;
 - a call that its time slice ended (`INCOMPLETE`) lets other processes run, and the cursor goes on with the same answers and never answers an empty batch;
-- a PCRE2 error after matches comes after them, at the next pull, and closes it; one before any match at once; the timeout too;
+- a PCRE2 error after matches comes after them, at the next pull, and closes it before a handler runs; one before any match at once; the timeout too; an error in any pull (`next`, `nextBatch`, `atEnd`) closes it;
 - after a new session (an image restart) or `primFreeAll` in the middle, it compiles again and goes on from where it was;
 - a ByteString subject that becomes a WideString between two calls, and a pattern wider than its subject;
 - `close`, `do:` (closes at the end and on a non-local return), the end, the start index, bad arguments at the first pull.
@@ -226,10 +227,37 @@ PCRE2MatchCursorTest >> testEarlyStop [
 ]
 
 { #category : 'tests' }
+PCRE2MatchCursorTest >> testErrorInAPullCloses [
+	"An error in a pull by next, nextBatch or atEnd (not only in do:) closes the cursor: every later pull answers nil, atEnd true"
+
+	| regex cursor |
+	regex := PCRE2 compile: '\w+'.
+	cursor := regex matchCursorIn: 42.
+	self should: [ cursor next ] raise: PCRE2SubjectError.
+	self assert: cursor isClosed.
+	self assert: cursor next isNil.
+	cursor := regex matchCursorIn: 'abc' from: 5.
+	self should: [ cursor nextBatch ] raise: PCRE2ArgumentError.
+	self assert: cursor isClosed.
+	self assert: cursor nextBatch isNil.
+	cursor := regex matchCursorIn: 42.
+	self should: [ cursor atEnd ] raise: PCRE2SubjectError.
+	self assert: cursor isClosed.
+	self assert: cursor atEnd.
+	"the timeout, checked between two calls, by nextBatch"
+	regex := PCRE2 compile: '(?m)(\w+\s?)*$'.
+	regex matchContext: (PCRE2MatchContext new timeSlice: 2; timeout: 20 milliSeconds; yourself).
+	cursor := regex rangeCursorIn: (self lines: 200 of: 16).
+	self should: [ [ cursor nextBatch notNil ] whileTrue ] raise: PCRE2MatchTimeout.
+	self assert: cursor isClosed.
+	self assert: cursor nextBatch isNil
+]
+
+{ #category : 'tests' }
 PCRE2MatchCursorTest >> testFailureAfterMatches [
 	"The match limit is exceeded after 100 matches: they come first, then the error at the next pull, and the cursor is closed; with nextBatch too; before any match the error comes at once"
 
-	| regex subject expected cursor got error sizes |
+	| regex subject expected cursor got error sizes closedInHandler |
 	regex := PCRE2 compile: '\d|(a+)+$'.
 	regex matchContext: PCRE2MatchContext strict.
 	subject := (String new: 200 streamContents: [ :stream | 100 timesRepeat: [ stream nextPutAll: '1 ' ] ]) , (String new: 40 withAll: $a) , '!'.
@@ -243,8 +271,12 @@ PCRE2MatchCursorTest >> testFailureAfterMatches [
 	         [ (each := cursor next) notNil ] whileTrue: [ got add: each ].
 	         nil ]
 		         on: PCRE2LimitExceeded
-		         do: [ :e | e return: e ].
+		         do: [ :e |
+			         closedInHandler := cursor isClosed.
+			         e return: e ].
 	self assert: got size equals: 100.
+	"closed before the error is signalled: a handler sees it closed"
+	self assert: closedInHandler.
 	self assert: error class identicalTo: PCRE2LimitExceeded.
 	self assert: error limitName equals: #match.
 	self assert: cursor isClosed.
@@ -300,7 +332,7 @@ PCRE2MatchCursorTest >> testFrom [
 PCRE2MatchCursorTest >> testIncompleteYieldsAndContinues [
 	"With slices of 1 ms the catastrophic search takes many calls that end at their slice: another process runs between them, the cursor answers what the search without slices answers, and no batch is empty"
 
-	| regex subject expected counter process cursor ranges batch |
+	| regex subject expected counter process cursor ranges batch before previous |
 	regex := PCRE2 compile: '(?m)(\w+\s?)*$'.
 	subject := self lines: 60 of: 14.
 	regex matchContext: (PCRE2MatchContext new timeSlice: 0; yourself).
@@ -315,13 +347,50 @@ PCRE2MatchCursorTest >> testIncompleteYieldsAndContinues [
 	ranges := OrderedCollection new.
 	[
 	cursor := regex rangeCursorIn: subject.
-	[ (batch := cursor nextBatch) notNil ] whileTrue: [
+	[
+	before := cursor perCall.
+	(batch := cursor nextBatch) notNil ] whileTrue: [
 		self deny: batch isEmpty.
+		"only a call that filled its buffer (FULL) doubles the next one, never one that its slice ended"
+		cursor perCall > before ifTrue: [ self assert: previous equals: before ].
+		previous := batch size.
 		ranges addAll: batch ] ] ensure: [ process terminate ].
 	self assert: ranges asArray equals: expected.
 	self assert: counter > 0.
 	"without slices: 3 calls (16, 32 and 13 matches)"
 	self assert: cursor calls > 3
+]
+
+{ #category : 'tests' }
+PCRE2MatchCursorTest >> testModeThreeFallsBack [
+	"Mode 3 (utf32: true) over a WideString that holds surrogates: the first call answers that the subject is not UTF-32 and the cursor goes on in mode 2, as matchesIn: does, by every pull. A surrogate put in a read-only subject after the first call (as in PCRE2Utf8Test>>testModeThreeCopiesTheSubject) makes a later call fall back: the cursor goes on from where it was"
+
+	| regex subject cursor count |
+	subject := WideString new: 600.
+	1 to: 600 do: [ :i | subject at: i put: (i \\ 7 = 0
+				 ifTrue: [ Character value: 16rD800 + (i \\ 5) ]
+				 ifFalse: [ $a ]) ].
+	regex := PCRE2 compile: 'a+' asWideString options: (PCRE2Options new
+			          utf32: true;
+			          yourself).
+	self assert: (regex matchesIn: subject) size equals: 86.
+	self assertCursorsOf: regex in: subject by: #( #next #nextBatch #mixed #do ).
+	"a later call"
+	subject := (self stringOf: #( 16r3BB )) , (String new: 6000 withAll: $a).
+	subject beReadOnlyObject.
+	regex := PCRE2 compile: '.' options: (PCRE2Options new
+			          utf32: true;
+			          yourself).
+	cursor := regex rangeCursorIn: subject.
+	self assert: cursor next equals: (1 to: 1).
+	subject beWritableObject.
+	subject at: subject size put: (Character value: 16rD800).
+	subject beReadOnlyObject.
+	count := 1.
+	cursor do: [ :each |
+		count := count + 1.
+		self assert: each equals: (count to: count) ].
+	self assert: count equals: 6001
 ]
 
 { #category : 'tests' }
