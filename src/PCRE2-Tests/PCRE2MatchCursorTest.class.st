@@ -190,6 +190,41 @@ PCRE2MatchCursorTest >> testCloseAndDo [
 ]
 
 { #category : 'tests' }
+PCRE2MatchCursorTest >> testCloseLetsGoOfTheSubject [
+	"A closed cursor holds neither its operation's buffer nor the subject (nor the private copy that mode 3 and a wide pattern over a ByteString make): close, the end, an error and do: forget the operation; calls keeps its count"
+
+	| subject cursor |
+	subject := String new: 100000 withAll: $a.
+	{
+		[ :regex | (regex matchCursorIn: subject) next; yourself ].
+		[ :regex | (regex rangeCursorIn: subject) next; yourself ].
+		[ :regex | (regex matchCursorIn: subject asWideString) nextBatch; yourself ] } do: [ :make |
+		{
+			(PCRE2 compile: 'a').
+			(PCRE2 compile: 'a' options: (PCRE2Options new utf32: true; yourself)).
+			(PCRE2 compile: (self stringOf: #( 16r3BB )) , '|a') } do: [ :regex |
+			cursor := make value: regex.
+			self assert: (cursor instVarNamed: #operation) notNil.
+			cursor close.
+			self assert: (cursor instVarNamed: #operation) isNil.
+			self assert: cursor calls equals: 1.
+			self assert: cursor next isNil.
+			self assert: cursor nextBatch isNil.
+			self assert: cursor atEnd.
+			self assert: cursor calls equals: 1.
+			self assert: (cursor printString includesSubstring: '1 calls, closed') ] ].
+	"the end, do:, and an error close too"
+	cursor := (PCRE2 compile: '\d+') matchCursorIn: 'a1b22'.
+	cursor upToEnd.
+	self assert: (cursor instVarNamed: #operation) isNil.
+	self assert: cursor calls equals: 1.
+	cursor := (PCRE2 compile: '\w+') matchCursorIn: 42.
+	self should: [ cursor next ] raise: PCRE2SubjectError.
+	self assert: cursor isClosed.
+	self assert: (cursor instVarNamed: #operation) isNil
+]
+
+{ #category : 'tests' }
 PCRE2MatchCursorTest >> testCorpus [
 	"The 20 patterns and 10 subjects of PCRE2EngineEquivalenceTest, as ByteStrings (when they are), WideStrings and PCRE2Utf8: the cursors answer what matchesIn: and matchingRangesIn: answer, by next, nextBatch, both in turn and do:"
 

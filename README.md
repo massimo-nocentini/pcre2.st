@@ -98,7 +98,7 @@ Compiled codes live in C memory: `release` frees a regex's codes at once, finali
 
 ## Tests
 
-`PCRE2-Tests` has 20 test classes and 234 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
+`PCRE2-Tests` has 20 test classes and 236 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
 
 ```sh
 PCRE2_TESTDATA_DIR=<pcre2-10.49>/testdata sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir> <image>
@@ -107,12 +107,12 @@ PCRE2_EXPECT_PLUGIN=no sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir with
 
 Results on 2026-12-05 (Linux x86_64, the native VM of pharo-vm's branch `pharo-12-phase2`, whose plugin takes the exact classes of every argument):
 
-- Pharo 12, 13, 14 and 15 with the plugin and PCRE2's test data: 234 runs, 234 passed, in about 9 seconds (about 12 s with the load);
-- with `PHARO_PCRE2_NO_JIT=1` and no test data: 147 passed, 87 skipped (the `#jit` runs, `PCRE2TestdataTest` and `PCRE2MatchCursorTest>>testTestdata`);
-- without the plugin: 28 passed, 206 skipped ("PCRE2Plugin not available");
+- Pharo 12, 13, 14 and 15 with the plugin and PCRE2's test data: 236 runs, 236 passed, in about 9 seconds (about 12 s with the load);
+- with `PHARO_PCRE2_NO_JIT=1` and no test data: 148 passed, 88 skipped (the `#jit` runs, `PCRE2TestdataTest` and `PCRE2MatchCursorTest>>testTestdata`);
+- without the plugin: 28 passed, 208 skipped ("PCRE2Plugin not available");
 - `PCRE2TestdataTest` with PCRE2's own test data, in each engine: `testoutput1` (1379 blocks, 111 skipped for their modifiers or directives) 2474 subjects in mode 0 and 2474 in mode 2, no difference; `testoutput4` 1288 subjects of its UTF blocks in mode 3 (UTF-32) and 1288 in mode 1 (UTF-8), no difference, 1355 in mode 2 with 171 allowed differences (161 caseless matches above 127, which in a mode that is not UTF need UCP, the default of `PCRE2Options`, and then give pcre2test's answer; 7 group names that are not ASCII; 3 `\N{U+...}`), and the 77 subjects of its other blocks in mode 0, no difference;
 - `PCRE2RxDifferentialTest`: 30 patterns on 100 random ASCII subjects, the same ranges as Pharo's Rx;
-- `PCRE2MatchCursorTest`: the cursor, pulled by `next`, by `nextBatch`, by both in turn and by `do:`, answers what `matchesIn:` answers for the 20 patterns and 29 subjects of `PCRE2EngineEquivalenceTest` (ByteString, WideString and `PCRE2Utf8`), and, in each engine, for the subjects of PCRE2's test data: `testoutput1` 2474 in mode 0 and 2474 in mode 2, the UTF blocks of `testoutput4` 1288 in mode 1 and 1288 in mode 3; a mode 3 search over surrogates goes on in mode 2, at the first call and at a later one; only a call that fills its buffer doubles the next one; an error in any pull closes the cursor, before a handler of a PCRE2 error runs.
+- `PCRE2MatchCursorTest`: the cursor, pulled by `next`, by `nextBatch`, by both in turn and by `do:`, answers what `matchesIn:` answers for the 20 patterns and 29 subjects of `PCRE2EngineEquivalenceTest` (ByteString, WideString and `PCRE2Utf8`), and, in each engine, for the subjects of PCRE2's test data: `testoutput1` 2474 in mode 0 and 2474 in mode 2, the UTF blocks of `testoutput4` 1288 in mode 1 and 1288 in mode 3; a mode 3 search over surrogates goes on in mode 2, at the first call and at a later one; only a call that fills its buffer doubles the next one; an error in any pull closes the cursor, before a handler of a PCRE2 error runs; a closed cursor holds neither the buffer nor the subject.
 
 ## Benchmarks
 
