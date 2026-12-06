@@ -230,3 +230,66 @@ PCRE2CalloutTest >> testWideSubject [
 		equals: 2.
 	self assert: seen asArray equals: #( 2 5 )
 ]
+
+{ #category : 'helpers' }
+PCRE2CalloutTest >> regex: aPattern jit: aBoolean callout: aBlock [
+
+	^ (PCRE2 compile: aPattern)
+		  matchContext: (PCRE2MatchContext new
+				   useJit: aBoolean;
+				   callout: aBlock;
+				   yourself);
+		  yourself
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testAnswersThatMeanSomethingElseAbort [
+	"-1 and -2 (PCRE2's no match and partial match) and -1001 .. -1006 (the plugin's own failures) end the search as #abort does: a PCRE2MatchError -37, the block asked once, never an empty answer nor a failure of the plugin (agy's review of workflow 5, cbkit A5)"
+
+	self requireBackend.
+	#( true false ) do: [ :jit |
+		#( -1 -2 -1001 -1004 -1005 -1006 ) do: [ :answer |
+			| calls error |
+			calls := 0.
+			error := [ (self regex: '\w+(?C1)' jit: jit callout: [ :c | calls := calls + 1. answer ]) matchesIn: 'ab cd' ]
+				         on: Error
+				         do: [ :e | e ].
+			self assert: (error isKindOf: PCRE2MatchError) description: answer printString , ' jit ' , jit printString.
+			self assert: error code equals: -37.
+			self assert: calls equals: 1 ] ].
+	self assert: self live equals: 0
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testCodesCompiledAndFreedInsideACallout [
+	"A block may compile any number of regexes (the plugin's table grows: its array moves), release the searching regex, or free every code: the search goes on with its code, which the plugin frees when the search ends (agy's review of workflow 5, cbkit A1: these crashed the VM)"
+
+	self requireBackend.
+	#( true false ) do: [ :jit |
+		| compiled regex matches |
+		compiled := OrderedCollection new.
+		regex := self regex: '(\w+)(?C1)\s+(\w+)' jit: jit callout: [ :c |
+			         compiled isEmpty ifTrue: [ 1 to: 300 do: [ :i | compiled add: (PCRE2 compile: 'pat' , i printString) ] ].
+			         0 ].
+		matches := regex matchesIn: 'one two three four five'.
+		self assert: (matches collect: [ :m | m string ]) asArray equals: #( 'one two' 'three four' ).
+		self assert: compiled size equals: 300.
+		self assert: (((compiled at: 7) matchesIn: 'x pat7 y') collect: [ :m | m string ]) asArray equals: #( 'pat7' ).
+		self assert: (((compiled at: 300) matchesIn: 'x pat300 y') collect: [ :m | m string ]) asArray equals: #( 'pat300' ).
+		compiled do: [ :each | each release ].
+		regex := self regex: '(\w+)(?C1)\s+(\w+)' jit: jit callout: [ :c |
+			         regex release.
+			         1 to: 20 do: [ :i | PCRE2 compile: 'zz(z)' , i printString ].
+			         0 ].
+		matches := regex matchesIn: 'one two three four five'.
+		self assert: (matches collect: [ :m | m string ]) asArray equals: #( 'one two' 'three four' ).
+		regex := self regex: '(\w+)(?C1)\s+(\w+)' jit: jit callout: [ :c |
+			         PCRE2Primitives primFreeAll.
+			         1 to: 20 do: [ :i | PCRE2 compile: 'yy(y)' , i printString ].
+			         0 ].
+		matches := regex matchesIn: 'one two three four five'.
+		self assert: (matches collect: [ :m | m string ]) asArray equals: #( 'one two' 'three four' ).
+		"the regexes work afterwards"
+		self assert: ((self regex: '(\w+)(?C1)\s+(\w+)' jit: jit callout: [ :c | 0 ]) matchesIn: 'a b') size equals: 1 ].
+	self assert: self live equals: 0
+]

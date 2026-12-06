@@ -8,7 +8,7 @@ I am one callout of PCRE2 during a search (`(?C1)`, `(?C""text"")`, or before ev
 - `patternPosition`, `nextItemLength`: where the callout is in the pattern, and the length of the item after it;
 - `isStartMatch`, `isBacktrack`: PCRE2's callout flags (JIT code never sets them).
 
-The block answers `0`, `#continue` or nil (go on), a positive Integer or `#fail` (fail at this point: PCRE2 backtracks), a negative Integer or `#abort` (the search ends with that error code; `#abort` is PCRE2's -37, `PCRE2MatchError` 'callout error'). An error that the block does not handle reaches the searching process unchanged and ends the search.
+The block answers `0`, `#continue` or nil (go on), a positive Integer or `#fail` (fail at this point: PCRE2 backtracks), a negative Integer or `#abort` (the search ends with that error code; `#abort` is PCRE2's -37, `PCRE2MatchError` 'callout error'; -1 and -2, PCRE2's no match and partial match, which are not errors, and -1001 .. -1006, the plugin's own failures, end it as `#abort` does). An error that the block does not handle reaches the searching process unchanged and ends the search.
 "
 Class {
 	#name : 'PCRE2Callout',
