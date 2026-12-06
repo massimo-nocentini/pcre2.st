@@ -261,6 +261,37 @@ PCRE2CalloutTest >> testAnswersThatMeanSomethingElseAbort [
 ]
 
 { #category : 'tests' }
+PCRE2CalloutTest >> testCalloutsAfterTheCodesWereFreed [
+	"callouts compiles the code again when the plugin freed it, as a search does (agy's review of workflow 5, cbkit A7)"
+
+	| regex |
+	self requireBackend.
+	regex := PCRE2 compile: 'a(?C7)b'.
+	self assert: (regex callouts collect: [ :each | each number ]) asArray equals: #( 7 ).
+	PCRE2Primitives primFreeAll.
+	self assert: (regex callouts collect: [ :each | each number ]) asArray equals: #( 7 )
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testCalloutsStringsAsTheBlockSeesThem [
+	"callouts answers the strings of the callouts as PCRE2Callout>>#string does: a doubled delimiter stands for one (each of PCRE2's delimiters, testinput2's), and a ByteArray pattern's string is a String (agy's review of workflow 5, cbkit A7)"
+
+	| pattern seen infos |
+	self requireBackend.
+	pattern := '(?C`a``b`)(?C''a''''b'')(?C"a""b")(?C^a^^b^)(?C%a%%b%)(?C#a##b#)(?C$a$$b$)(?C{a}}b})x'.
+	seen := OrderedCollection new.
+	(self regex: pattern callout: [ :c | seen add: c string. 0 ]) matchesIn: 'x'.
+	infos := (PCRE2 compile: pattern) callouts.
+	self assert: (infos collect: [ :each | each string ]) asArray equals: seen asArray.
+	self assert: seen asArray equals: #( 'a`b' 'a''b' 'a"b' 'a^b' 'a%b' 'a#b' 'a$b' 'a}b' ).
+	infos := (PCRE2 compile: 'a(?C"tag")b' asByteArray) callouts.
+	self assert: infos first string equals: 'tag'.
+	self assert: infos first string isString.
+	infos := (PCRE2 compile: '€(?C"t€g")x') callouts.
+	self assert: infos first string equals: 't€g'
+]
+
+{ #category : 'tests' }
 PCRE2CalloutTest >> testCodesCompiledAndFreedInsideACallout [
 	"A block may compile any number of regexes (the plugin's table grows: its array moves), release the searching regex, or free every code: the search goes on with its code, which the plugin frees when the search ends (agy's review of workflow 5, cbkit A1: these crashed the VM)"
 
