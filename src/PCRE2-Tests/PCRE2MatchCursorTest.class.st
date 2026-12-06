@@ -191,7 +191,7 @@ PCRE2MatchCursorTest >> testCloseAndDo [
 
 { #category : 'tests' }
 PCRE2MatchCursorTest >> testCloseLetsGoOfTheSubject [
-	"A closed cursor holds neither its operation's buffer nor the subject (nor the private copy that mode 3 and a wide pattern over a ByteString make): close, the end, an error and do: forget the operation; calls keeps its count"
+	"A closed cursor holds neither its operation's buffer nor the subject (nor the private copy that mode 3 and a wide pattern over a ByteString make): close, the end (reached by next, nextBatch, upToEnd or do:), an error and do: forget the operation; calls keeps its count"
 
 	| subject cursor |
 	subject := String new: 100000 withAll: $a.
@@ -218,6 +218,18 @@ PCRE2MatchCursorTest >> testCloseLetsGoOfTheSubject [
 	cursor upToEnd.
 	self assert: (cursor instVarNamed: #operation) isNil.
 	self assert: cursor calls equals: 1.
+	"the end reached by next or nextBatch forgets the operation too, without a close"
+	cursor := (PCRE2 compile: '\d+') matchCursorIn: 'a1b22'.
+	[ cursor next notNil ] whileTrue.
+	self assert: (cursor instVarNamed: #operation) isNil.
+	self assert: cursor calls equals: 1.
+	self assert: cursor next isNil.
+	self assert: cursor atEnd.
+	cursor := (PCRE2 compile: '\d+') matchCursorIn: 'a1b22'.
+	[ cursor nextBatch notNil ] whileTrue.
+	self assert: (cursor instVarNamed: #operation) isNil.
+	self assert: cursor calls equals: 1.
+	self assert: cursor nextBatch isNil.
 	cursor := (PCRE2 compile: '\w+') matchCursorIn: 42.
 	self should: [ cursor next ] raise: PCRE2SubjectError.
 	self assert: cursor isClosed.

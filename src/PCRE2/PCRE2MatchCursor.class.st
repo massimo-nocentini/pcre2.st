@@ -13,7 +13,7 @@ I am one `PCRE2ScanOperation` taken one call at a time, so its rules hold betwee
 - after an image restart, or when the plugin freed the code (`PCRE2Primitives primFreeAll`, another process's `release`), the next call compiles the pattern again and goes on from where I was: no match is answered twice or lost;
 - a ByteString subject that becomes a WideString between two calls goes on in mode 2 from the same place.
 
-I hold no native handle of my own: `close` forgets my batch and my operation (its buffer of 32 KB and the subject, or the private copy of it that modes 1 and 3 or a wide pattern over a ByteString make), keeping only the count of `calls`, and a cursor that is dropped needs no `close`. A cursor belongs to one process at a time.
+I hold no native handle of my own: `close` forgets my batch and my operation, and the end of the search my operation (its buffer of 32 KB and the subject, or the private copy of it that modes 1 and 3 or a wide pattern over a ByteString make), keeping only the count of `calls`, and a cursor that is dropped needs no `close`. A cursor belongs to one process at a time.
 "
 Class {
 	#name : 'PCRE2MatchCursor',
@@ -119,7 +119,11 @@ PCRE2MatchCursor >> fetchBatch [
 	last := operation pull.
 	batch := operation records collect: convert.
 	position := 0.
-	last = 0 ifTrue: [ atEnd := true ].
+	last = 0 ifTrue: [
+		"the search ended: no call follows, so its buffer and the subject go now, as at a close (calls keeps its count)"
+		atEnd := true.
+		closedCalls := self calls.
+		operation := nil ].
 	last < 0 ifTrue: [ failure := last ] ] ifCurtailed: [ self close ]
 ]
 
