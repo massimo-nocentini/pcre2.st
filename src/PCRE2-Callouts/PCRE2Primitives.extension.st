@@ -46,8 +46,8 @@ PCRE2Primitives class >> primCalloutEnumerate: handle into: words [
 
 { #category : '*PCRE2-Callouts' }
 PCRE2Primitives class >> primScan: handle subject: subject from: start options: matchOptions limits: limitsWords max: maxMatches into: buffer op: anOperation [
-	"primScan:subject:from:options:limits:max:into: whose callouts ask the image: while a callout waits for its answer it answers anOperation, which CallbackKitOperation>>#run: answers"
+	"primScan:subject:from:options:limits:max:into: whose callouts ask the image (the plugin's primitiveScanCallouts; primitiveScan, the eager scan, skips them): while a callout waits for its answer it answers anOperation, which CallbackKitOperation>>#run: answers"
 
-	<primitive: 'primitiveScan' module: 'PCRE2Plugin' error: ec>
+	<primitive: 'primitiveScanCallouts' module: 'PCRE2Plugin' error: ec>
 	^ self callbackFailed: ec operation: anOperation
 ]
