@@ -80,7 +80,8 @@ PCRE2MatchContext >> fields [
 		  jitStackLimit.
 		  timeSlice.
 		  timeout.
-		  useJit }
+		  useJit.
+		  callout }
 ]
 
 { #category : 'comparing' }
@@ -152,7 +153,7 @@ PCRE2MatchContext >> matchLimit: anInteger [
 PCRE2MatchContext >> printOn: aStream [
 	super printOn: aStream.
 	aStream nextPut: $(.
-	#( #matchLimit #depthLimit #heapLimit #jitStackLimit #timeSlice #timeout #useJit ) with: self fields do: [ :name :value |
+	#( #matchLimit #depthLimit #heapLimit #jitStackLimit #timeSlice #timeout #useJit #callout ) with: self fields do: [ :name :value |
 		value ifNotNil: [
 			aStream
 				nextPutAll: name;

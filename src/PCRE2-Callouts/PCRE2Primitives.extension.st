@@ -33,6 +33,8 @@ PCRE2Primitives class >> primCallbackResume: anOperation answer: anObject [
 	"The callback kit's lighter resume: anObject answers the pending callout of the scan anOperation; answers anOperation at the next callout, else what primScan:...op: answers at its end"
 
 	<primitive: 'primitiveCallbackResume' module: 'PCRE2Plugin' error: ec>
+	(anOperation isKindOf: CallbackKitOperation) ifFalse: [
+		^ CallbackKitError signal: 'not a CallbackKitOperation: ' , anOperation printString ].
 	^ self callbackFailed: ec operation: anOperation
 ]
 

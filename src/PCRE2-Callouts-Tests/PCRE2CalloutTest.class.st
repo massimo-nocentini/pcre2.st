@@ -324,3 +324,24 @@ PCRE2CalloutTest >> testCodesCompiledAndFreedInsideACallout [
 		self assert: ((self regex: '(\w+)(?C1)\s+(\w+)' jit: jit callout: [ :c | 0 ]) matchesIn: 'a b') size equals: 1 ].
 	self assert: self live equals: 0
 ]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testMatchContextsDifferByTheirCallout [
+	"Two match contexts with and without a callout block are not equal (agy's review of workflow 5, cbkit A9)"
+
+	| block |
+	self requireBackend.
+	block := [ :c | 0 ].
+	self deny: (PCRE2MatchContext new callout: block; yourself) equals: PCRE2MatchContext new.
+	self assert: (PCRE2MatchContext new callout: block; yourself) equals: (PCRE2MatchContext new callout: block; yourself).
+	self assert: (PCRE2MatchContext new callout: block; yourself) hash equals: (PCRE2MatchContext new callout: block; yourself) hash
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testResumeOfANonOperationIsRefused [
+	"The kit's resume sent by hand with something that is not a CallbackKitOperation signals CallbackKitError (agy's review of workflow 5, cbkit A9)"
+
+	self requireBackend.
+	#( nil 42 ) do: [ :each |
+		self should: [ PCRE2Primitives primCallbackResume: each answer: 1 ] raise: CallbackKitError ]
+]
