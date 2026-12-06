@@ -17,7 +17,9 @@ PCRE2ScanOperation >> scanWithCallout: aBlock [
 	op := CallbackKitOperation
 		      primitives: PCRE2Primitives
 		      registry: (CallbackKitRegistry with: (PCRE2CalloutBlock operation: self block: aBlock)).
-	^ op run: [
+	PCRE2Callouts add: op.
+	^ [
+	  op run: [
 		  PCRE2Primitives
 			  primScan: code handle
 			  subject: units
@@ -26,5 +28,5 @@ PCRE2ScanOperation >> scanWithCallout: aBlock [
 			  limits: limits
 			  max: max
 			  into: buffer
-			  op: op ]
+			  op: op ] ] ensure: [ PCRE2Callouts remove: op ]
 ]

@@ -338,6 +338,51 @@ PCRE2CalloutTest >> testMatchContextsDifferByTheirCallout [
 ]
 
 { #category : 'tests' }
+PCRE2CalloutTest >> testQuitClosesTheLiveScans [
+	"A scan whose block waits in another process is live until the quit closes it (PCRE2Callouts, registered with the SessionManager; SPEC 4.4, DC-36; agy's review of workflow 5, cbkit A8)"
+
+	| waiting release process result |
+	self requireBackend.
+	self assert: (SessionManager default hasRegistered: PCRE2Callouts name).
+	waiting := Semaphore new.
+	release := Semaphore new.
+	process := [
+	           result := [ (self regex: '\w+(?C1)' callout: [ :c | waiting signal. release wait. 0 ]) matchesIn: 'ab cd' ]
+		                     on: Error
+		                     do: [ :e | e ] ] forkAt: Processor activePriority + 1.
+	waiting wait.
+	self assert: self live equals: 1.
+	self assert: PCRE2Callouts operations size equals: 1.
+	PCRE2Callouts closeAll.
+	self assert: self live equals: 0.
+	release signal.
+	Processor yield.
+	self assert: (result isKindOf: CallbackKitAborted).
+	self assert: PCRE2Callouts operations isEmpty
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testTheCopyCountsAgainstTheTransientBudget [
+	"A scan with callouts copies its subject out of object memory: the copy and the records count against the plugin's transient budget, as a scan's widened copy does; over it the search signals PCRE2MatchError -48 and delivers nothing (agy's review of workflow 5, cbkit A8)"
+
+	| calls error |
+	self requireBackend.
+	calls := 0.
+	[
+	PCRE2 budgetCompiled: 0 transient: 64 * 1024.
+	error := [ (self regex: '\w+(?C1)' callout: [ :c | calls := calls + 1. 0 ]) matchesIn: (String new: 100000 withAll: $a) ]
+		         on: PCRE2MatchError
+		         do: [ :e | e ].
+	self assert: (error isKindOf: PCRE2MatchError).
+	self assert: error code equals: -48.
+	self assert: calls equals: 0.
+	self assert: ((self regex: '\w+(?C1)' callout: [ :c | calls := calls + 1. 0 ]) matchesIn: 'ab cd') size equals: 2 ]
+		ensure: [ PCRE2 budgetCompiled: 0 transient: 0 ].
+	self assert: calls equals: 2.
+	self assert: self live equals: 0
+]
+
+{ #category : 'tests' }
 PCRE2CalloutTest >> testResumeOfANonOperationIsRefused [
 	"The kit's resume sent by hand with something that is not a CallbackKitOperation signals CallbackKitError (agy's review of workflow 5, cbkit A9)"
 
