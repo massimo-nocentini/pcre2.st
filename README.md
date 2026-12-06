@@ -96,9 +96,25 @@ On String (and so Symbol) and Text, the receiver being the subject: `pcre2Matche
 
 Compiled codes live in C memory: `release` frees a regex's codes at once, finalization frees them when the regex is collected, `PCRE2 releaseAll` frees all of them, and regexes compile again when used (also after an image restart).
 
+## Callouts
+
+The group `Callouts` (package `PCRE2-Callouts`; it needs the image's half of the VM's callback kit first, the group `Callbacks` of vm-plugins-primitives.st) lets a Smalltalk block answer PCRE2's callouts (`(?C1)`, `(?C"text")`, or one before every item with `PCRE2Options>>#autoCallout: true`):
+
+```smalltalk
+| hits regex |
+hits := 0.
+regex := (PCRE2 compile: '\w+(?C1)')
+	matchContext: (PCRE2MatchContext new callout: [ :c | hits := hits + 1. #continue ]; yourself);
+	yourself.
+regex matchesIn: 'ab cd'.	"2 matches; hits = 2"
+(PCRE2 compile: 'a(?C7)b') callouts.	"{a PCRE2CalloutInfo(7 at 6)}"
+```
+
+The block gets a `PCRE2Callout` (`number`, `string`, `position`, `startMatch`, `captures`, `mark`, `patternPosition`, `nextItemLength`, `isStartMatch`, `isBacktrack`) and answers `#continue` (or 0, or nil), `#fail` (or a positive Integer: the match fails at this point) or `#abort` (or a negative Integer: the search ends with that error, `PCRE2MatchError` -37). It runs in the searching process, between two calls of the plugin: its errors reach that process unchanged (the search ends), and it may search too, with the same regex. A search with callouts is not cut into JIT windows, and costs about 0.75 us per callout (native Cog VM, `\w+(?C1)` over 1 MB: 166,887 callouts in 180 ms against 53 ms without the block). Where the VM's kit has no backend (WebAssembly) `callout:` signals `CallbackKitUnavailable`.
+
 ## Tests
 
-`PCRE2-Tests` has 20 test classes and 236 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). In the VM's tree:
+`PCRE2-Tests` has 20 test classes and 236 test runs (the tests that depend on the engine run once with the JIT and once with the interpreter). `PCRE2-Callouts-Tests` (group `CalloutsTests`): `PCRE2CalloutTest`, 11 tests, 22 runs (2 skip by design: `testUnavailable` where the kit has a backend), passing on Pharo 12 to 15 with pharo-vm's `pharo-12-cbkit`. In the VM's tree:
 
 ```sh
 PCRE2_TESTDATA_DIR=<pcre2-10.49>/testdata sh plugins/PCRE2Plugin/tests/run-st-tests.sh <vm-dir> <image>

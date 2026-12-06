@@ -113,8 +113,11 @@ PCRE2PrimitiveContractTest >> testCompileChecks [
 	{ -1. 4. nil. 1.5 } do: [ :each |
 		self assertFailure: (PCRE2Primitives primCompile: 'a' mode: each options: 0 context: ctx info: info) is: #'bad argument' ].
 	"options the plugin sets itself, or does not allow"
-	#( 16r80000 16r1000 16r40000000 16r4 16r100000 16r800000 16r100000000 -1 ) do: [ :each |
+	#( 16r80000 16r1000 16r40000000 16r100000 16r800000 16r100000000 -1 ) do: [ :each |
 		self assertFailure: (PCRE2Primitives primCompile: 'a' mode: 0 options: each context: ctx info: info) is: #'bad argument' ].
+	"AUTO_CALLOUT (16r4) is allowed since the callouts of Phase 2 (a search with a callout block answers them, PCRE2 skips them otherwise)"
+	handles add: (PCRE2Primitives primCompile: 'a' mode: 0 options: 16r4 context: ctx info: info).
+	self assert: (handles last isInteger and: [ handles last > (1 bitShift: 56) ]).
 	"MATCH_INVALID_UTF in the UTF modes only"
 	self assertFailure: (PCRE2Primitives primCompile: 'a' mode: 0 options: 16r4000000 context: ctx info: info) is: #'bad argument'.
 	self assertFailure: (PCRE2Primitives primCompile: 'a' mode: 2 options: 16r4000000 context: ctx info: info) is: #'bad argument'.

@@ -1,0 +1,232 @@
+"
+I test PCRE2's callouts answered by a Smalltalk block (the group `Callouts`, `PCRE2MatchContext>>#callout:`), through the VM's callback kit: numbered, string and automatic callouts, their values (positions, captures, mark), the answers (go on, fail, abort, a bad answer), an error in the block, a search inside a callout, the JIT and the interpreter giving the same callouts, and the refusal where the kit has no backend.
+"
+Class {
+	#name : 'PCRE2CalloutTest',
+	#superclass : 'PCRE2TestCase',
+	#category : 'PCRE2-Callouts-Tests',
+	#package : 'PCRE2-Callouts-Tests'
+}
+
+{ #category : 'helpers' }
+PCRE2CalloutTest >> live [
+
+	^ CallbackKit liveOperationsFor: PCRE2Primitives
+]
+
+{ #category : 'helpers' }
+PCRE2CalloutTest >> regex: aPattern callout: aBlock [
+
+	^ self regex: aPattern options: #(  ) callout: aBlock
+]
+
+{ #category : 'helpers' }
+PCRE2CalloutTest >> regex: aPattern options: options callout: aBlock [
+
+	^ (PCRE2 compile: aPattern options: options)
+		  matchContext: (PCRE2MatchContext new
+				   callout: aBlock;
+				   yourself);
+		  yourself
+]
+
+{ #category : 'helpers' }
+PCRE2CalloutTest >> requireBackend [
+
+	self requirePlugin.
+	(CallbackKit isAvailableFor: PCRE2Primitives) ifFalse: [ self skip: 'the PCRE2Plugin cannot call back on this VM' ]
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testAbortAndBadAnswers [
+	"#abort ends the search with PCRE2's -37; a negative Integer with that code; an answer of another kind is an error of the block"
+
+	| seen error |
+	self requireBackend.
+	seen := 0.
+	error := [ (self regex: '\w+(?C1)' callout: [ :c | (seen := seen + 1) = 2 ifTrue: [ #abort ] ifFalse: [ 0 ] ]) matchesIn: 'ab cd ef' ]
+		         on: PCRE2MatchError
+		         do: [ :e | e ].
+	self assert: (error isKindOf: PCRE2MatchError).
+	self assert: error code equals: -37.
+	self assert: seen equals: 2.
+	error := [ (self regex: '\w+(?C1)' callout: [ :c | Object new ]) matchesIn: 'ab' ] on: PCRE2ArgumentError do: [ :e | e ].
+	self assert: (error isKindOf: PCRE2ArgumentError).
+	self assert: self live equals: 0
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testAutoCalloutAndCallouts [
+	"autoCallout: a callout before every item (number 255); callouts lists a pattern's callouts"
+
+	| regex positions infos |
+	self requireBackend.
+	positions := OrderedCollection new.
+	regex := (PCRE2 compile: 'ab' options: (PCRE2Options new
+				   autoCallout: true;
+				   yourself))
+		         matchContext: (PCRE2MatchContext new
+				          callout: [ :c |
+					          self assert: c number equals: 255.
+					          positions add: c patternPosition.
+					          0 ];
+				          yourself);
+		         yourself.
+	self assert: (regex matchesIn: 'xab') size equals: 1.
+	self assert: positions asArray equals: #( 0 1 2 ).
+	infos := (PCRE2 compile: 'a(?C7)b(?C"tag")') callouts.
+	self assert: (infos collect: [ :each | each number ]) asArray equals: #( 7 0 ).
+	self assert: infos last string equals: 'tag'.
+	self assert: infos first string isNil.
+	self assert: infos first patternPosition equals: 6
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testErrorInTheBlockReachesTheCaller [
+	"An error that the block does not handle reaches the searching process unchanged, with the block on the stack; the search's operation is closed"
+
+	| error |
+	self requireBackend.
+	error := [ (self regex: '\w+(?C1)' callout: [ :c | 1 / 0 ]) matchesIn: 'ab cd' ] on: ZeroDivide do: [ :e | e ].
+	self assert: (error isKindOf: ZeroDivide).
+	self assert: self live equals: 0.
+	"the regex works afterwards"
+	self assert: ((self regex: '\w+(?C1)' callout: [ :c | 0 ]) matchesIn: 'ab cd') size equals: 2
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testFailBacktracks [
+	"#fail (or a positive Integer) fails the match at this point: no match starts where the block said so"
+
+	| matches |
+	self requireBackend.
+	matches := (self regex: '\w(?C1)' callout: [ :c | c startMatch = 0 ifTrue: [ #fail ] ifFalse: [ #continue ] ]) matchesIn: 'abc'.
+	self assert: (matches collect: [ :m | m string ]) asArray equals: #( 'b' 'c' ).
+	matches := (self regex: '\w(?C1)' callout: [ :c | c startMatch = 1 ifTrue: [ 3 ] ifFalse: [ nil ] ]) matchesIn: 'abc'.
+	self assert: (matches collect: [ :m | m string ]) asArray equals: #( 'a' 'c' )
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testJitAndInterpreterGiveTheSameCallouts [
+
+	| run |
+	self requireBackend.
+	run := [ :jit |
+	       | seen regex |
+	       seen := OrderedCollection new.
+	       regex := self regex: '(\w+)(?C1)\s(?C2)' callout: [ :c |
+		                seen add: {
+				                c number.
+				                c startMatch.
+				                c position }.
+		                0 ].
+	       regex matchContext useJit: jit.
+	       regex matchesIn: 'one two three four'.
+	       seen asArray ].
+	self assert: (run value: true) equals: (run value: false).
+	"(each word's C1 and C2; the last word's C1 once for each length \w+ backtracks to)"
+	self assert: (run value: true) size equals: 9
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testManyCalloutsAndBatches [
+	"A search with more callouts than one call's matches (its buffer fills up): every callout and every match, in order"
+
+	| count matches subject |
+	self requireBackend.
+	subject := String new: 30000 withAll: $a.
+	count := 0.
+	matches := (self regex: 'a(?C1)' callout: [ :c |
+		            count := count + 1.
+		            0 ]) matchesIn: subject.
+	self assert: matches size equals: 30000.
+	self assert: count equals: 30000.
+	self assert: self live equals: 0
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testNumberedCallouts [
+
+	| seen matches |
+	self requireBackend.
+	seen := OrderedCollection new.
+	matches := (self regex: '\w+(?C1)' callout: [ :c |
+		            seen add: c.
+		            0 ]) matchesIn: 'ab cd'.
+	self assert: (matches collect: [ :m | m string ]) asArray equals: #( 'ab' 'cd' ).
+	self assert: seen size equals: 2.
+	self assert: (seen collect: [ :c | c number ]) asArray equals: #( 1 1 ).
+	self assert: (seen collect: [ :c | c position ]) asArray equals: #( 2 5 ).
+	self assert: (seen collect: [ :c | c startMatch ]) asArray equals: #( 0 3 ).
+	self assert: seen first string isNil.
+	self deny: seen first isBacktrack
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testSearchInsideACallout [
+	"A block may search with another regex, or the same one, while its search waits"
+
+	| inner outer counts depth |
+	self requireBackend.
+	inner := PCRE2 compile: '\d'.
+	counts := OrderedCollection new.
+	outer := self regex: '\w+(?C1)' callout: [ :c |
+		         counts add: (inner matchesIn: 'a1b2c3') size.
+		         0 ].
+	self assert: (outer matchesIn: 'ab cd ef') size equals: 3.
+	self assert: counts asArray equals: #( 3 3 3 ).
+	counts := OrderedCollection new.
+	depth := 0.
+	outer := self regex: '\w+(?C1)' callout: [ :c |
+		         depth < 2 ifTrue: [
+			         depth := depth + 1.
+			         counts add: (outer matchesIn: 'x y') size.
+			         depth := depth - 1 ].
+		         0 ].
+	self assert: (outer matchesIn: 'ab cd') size equals: 2.
+	self assert: counts asArray equals: #( 2 2 2 2 2 2 ).
+	"the same regex, nested in its own callout: two levels, each of two words"
+	self assert: self live equals: 0
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testStringCalloutCapturesAndMark [
+
+	| seen |
+	self requireBackend.
+	(self regex: '(*MARK:mk)(a)(b)(?C"tag")c' callout: [ :c |
+		 seen := c.
+		 0 ]) matchesIn: 'xabc'.
+	self assert: seen number equals: 0.
+	self assert: seen string equals: 'tag'.
+	self assert: seen captureTop equals: 3.
+	self assert: seen captureLast equals: 2.
+	self assert: seen captures asArray equals: {
+			(2 to: 2).
+			(3 to: 3) }.
+	self assert: seen mark equals: 'mk'.
+	self assert: seen position equals: 3
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testUnavailable [
+	"Where the kit has no backend (WebAssembly) callout: signals CallbackKitUnavailable"
+
+	self requirePlugin.
+	(CallbackKit isAvailableFor: PCRE2Primitives) ifTrue: [ ^ self skip: 'the kit has a backend here' ].
+	self should: [ PCRE2MatchContext new callout: [ :c | 0 ] ] raise: CallbackKitUnavailable
+]
+
+{ #category : 'tests' }
+PCRE2CalloutTest >> testWideSubject [
+
+	| seen |
+	self requireBackend.
+	seen := OrderedCollection new.
+	self
+		assert: ((self regex: '\w+(?C1)' callout: [ :c |
+				  seen add: c position.
+				  0 ]) matchesIn: 'αβ γδ' asWideString) size
+		equals: 2.
+	self assert: seen asArray equals: #( 2 5 )
+]

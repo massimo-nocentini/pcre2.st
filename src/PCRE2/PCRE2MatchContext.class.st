@@ -21,7 +21,8 @@ Class {
 		'jitStackLimit',
 		'timeSlice',
 		'timeout',
-		'useJit'
+		'useJit',
+		'callout'
 	],
 	#category : 'PCRE2-Core',
 	#package : 'PCRE2',
@@ -44,6 +45,13 @@ PCRE2MatchContext class >> strict [
 		  heapLimit: 4096;
 		  timeout: 1 second;
 		  yourself
+]
+
+{ #category : 'accessing' }
+PCRE2MatchContext >> callout [
+	"The block that PCRE2's callouts ask (the group Callouts: callout:), or nil: then PCRE2 skips them"
+
+	^ callout
 ]
 
 { #category : 'comparing' }

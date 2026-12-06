@@ -317,14 +317,17 @@ PCRE2ScanOperation >> call [
 		buffer
 			at: 7 put: window;
 			at: 9 put: 0.
-		answer := PCRE2Primitives
-			          primScan: code handle
-			          subject: units
-			          from: next
-			          options: nextOptions
-			          limits: limits
-			          max: max
-			          into: buffer.
+		answer := context callout
+			          ifNil: [
+				          PCRE2Primitives
+					          primScan: code handle
+					          subject: units
+					          from: next
+					          options: nextOptions
+					          limits: limits
+					          max: max
+					          into: buffer ]
+			          ifNotNil: [ :block | self scanWithCallout: block ].
 		answer pcre2Failed ifFalse: [
 			spent := spent + (buffer at: 8).
 			self checked.
